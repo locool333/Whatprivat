@@ -1,0 +1,427 @@
+<resources>
+    <string name="app_name">PrivChat</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_title">Private Chat, Simple as Always</string>
+    <string name="onboarding_subtitle">No phone number. No email. No tracking. Works right away on Wi-Fi or offline — encrypted end-to-end.</string>
+    <string name="onboarding_name_label">Your Name</string>
+    <string name="onboarding_name_hint">e.g. Grandma, Anna, Alex</string>
+    <string name="onboarding_about_label">Status info (optional)</string>
+    <string name="onboarding_about_default">Hey there! I am using PrivChat.</string>
+    <string name="onboarding_add_photo">Add profile photo</string>
+    <string name="onboarding_start_button">Start PrivChat</string>
+    <string name="onboarding_privacy_badge">Signal PQXDH + SQLCipher + AES-256-GCM</string>
+    <string name="onboarding_zero_track_pill">Zero Google/Firebase SDKs • Strict Privacy Default</string>
+    <string name="onboarding_later_hint">Strict Privacy Mode keeps external network sockets blocked until you configure LAN or a self-hosted relay.</string>
+    <string name="onboarding_name_error">Please enter your name</string>
+
+    <!-- Navigation Tabs -->
+    <string name="tab_chats">Chats</string>
+    <string name="tab_updates">Updates</string>
+    <string name="tab_communities">Communities</string>
+    <string name="tab_calls">Calls</string>
+
+    <!-- Top Bar & Search -->
+    <string name="search_hint">Search…</string>
+    <string name="cd_camera">Camera</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_more_options">More options</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_new_chat">New chat</string>
+    <string name="cd_new_call">New call</string>
+    <string name="cd_qr_code">QR code</string>
+    <string name="menu_new_group">New encrypted group</string>
+    <string name="menu_add_contact">Add peer by Key-ID</string>
+    <string name="menu_my_qr">My Key-ID &amp; QR</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_clear_chat">Clear chat</string>
+    <string name="menu_view_contact">View contact</string>
+    <string name="menu_verify_code">Verify security code</string>
+    <string name="menu_starred">Starred messages</string>
+
+    <!-- Filter Chips -->
+    <string name="filter_all">All</string>
+    <string name="filter_unread">Unread</string>
+    <string name="filter_favorites">Favorites</string>
+    <string name="filter_groups">Groups</string>
+
+    <!-- Chats Screen -->
+    <string name="e2ee_footer_prefix">Your personal messages are </string>
+    <string name="e2ee_footer_link">end-to-end encrypted</string>
+    <string name="note_to_self_title">You (Note to Self)</string>
+    <string name="note_to_self_subtitle">Encrypted personal vault</string>
+    <string name="empty_chats_title">No conversations yet</string>
+    <string name="empty_chats_subtitle">Tap the message button to add a peer by Key-ID or discover nearby devices on Wi-Fi.</string>
+    <string name="empty_filter_title">No matching chats</string>
+    <string name="chat_preview_photo">Photo</string>
+    <string name="chat_preview_video">Video</string>
+    <string name="chat_preview_voice">Voice message</string>
+    <string name="chat_preview_document">Document</string>
+    <string name="chat_preview_contact">Key-ID card</string>
+    <string name="chat_preview_empty">Tap to start an encrypted chat</string>
+    <string name="draft_prefix">Draft: </string>
+
+    <!-- Chat Thread -->
+    <string name="chat_e2ee_banner">Messages and calls are end-to-end encrypted. No server, phone number, or email can read them.</string>
+    <string name="chat_self_banner">This is your private encrypted vault. Notes, photos, videos, and voice memos stay strictly on your device.</string>
+    <string name="status_online">Online (Direct P2P)</string>
+    <string name="status_lan_ready">LAN ready</string>
+    <string name="status_relay_ready">Relay ready</string>
+    <string name="status_self_vault">Personal encrypted vault</string>
+    <string name="status_offline">Offline • Encrypted locally</string>
+    <string name="composer_hint">Message</string>
+    <string name="cd_send">Send message</string>
+    <string name="cd_voice_record">Record voice message</string>
+    <string name="cd_attach">Attach</string>
+    <string name="cd_emoji">Emoji</string>
+    <string name="cd_voice_call">Voice call</string>
+    <string name="cd_video_call">Video call</string>
+    <string name="recording_label">Recording…</string>
+    <string name="recording_cancel">Cancel</string>
+    <string name="recording_send">Send</string>
+    <string name="replying_to">Replying to</string>
+    <string name="message_copied">Message copied</string>
+    <string name="message_deleted">This message was deleted</string>
+    <string name="action_reply">Reply</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_star">Star</string>
+    <string name="action_unstar">Unstar</string>
+    <string name="action_delete">Delete</string>
+    <string name="attach_photo_video">Gallery</string>
+    <string name="attach_camera">Camera</string>
+    <string name="attach_document">Document</string>
+    <string name="attach_my_key">My Key-ID</string>
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
+    <string name="permission_mic_required">Microphone permission is needed to record voice messages.</string>
+    <string name="permission_camera_required">Camera permission is needed to capture photos and video calls.</string>
+    <string name="caption_hint">Add a caption…</string>
+
+    <!-- Updates / Status Screen -->
+    <string name="updates_status_title">Status</string>
+    <string name="my_status_title">My status</string>
+    <string name="my_status_subtitle_empty">Tap to add status update</string>
+    <string name="my_status_subtitle_active">%1$d active update(s) • 24h encrypted</string>
+    <string name="recent_updates">Recent updates</string>
+    <string name="viewed_updates">Viewed updates</string>
+    <string name="status_empty_peers">Status updates from paired peers will appear here automatically over LAN or your relay.</string>
+    <string name="status_new_text">Text status</string>
+    <string name="status_new_media">Photo or video</string>
+    <string name="status_text_hint">Type a status…</string>
+    <string name="status_post">Post</string>
+    <string name="status_delete">Delete status</string>
+    <string name="status_reply_hint">Reply privately…</string>
+    <string name="status_expires_note">Encrypted • Expires in 24h</string>
+    <string name="status_e2ee_note">Your status updates are end-to-end encrypted</string>
+
+    <!-- Communities & Nearby P2P Screen -->
+    <string name="communities_title">Communities</string>
+    <string name="nearby_section_title">Nearby Wi-Fi Peers (Zero-Server)</string>
+    <string name="nearby_scanning">Scanning local network via NSD…</string>
+    <string name="nearby_paused">LAN discovery paused</string>
+    <string name="nearby_empty">No other PrivChat devices detected on this Wi-Fi right now.</string>
+    <string name="nearby_connect">Pair &amp; Chat</string>
+    <string name="nearby_toggle_on">Active</string>
+    <string name="nearby_toggle_off">Off</string>
+    <string name="groups_section_title">Encrypted Groups</string>
+    <string name="groups_empty">Create a local encrypted group to message multiple paired peers.</string>
+    <string name="create_group_button">New Group</string>
+    <string name="create_group_title">New Encrypted Group</string>
+    <string name="group_name_hint">Group name</string>
+    <string name="select_members">Select paired peers</string>
+    <string name="create_action">Create</string>
+    <string name="pair_manual_button">Pair by Key-ID</string>
+    <string name="local_address_label">Your local address</string>
+
+    <!-- Calls Screen -->
+    <string name="calls_title">Calls</string>
+    <string name="calls_favorites">Favorites</string>
+    <string name="calls_recent">Recent</string>
+    <string name="calls_empty_title">No calls yet</string>
+    <string name="calls_empty_subtitle">Start an end-to-end encrypted voice or video call with any paired contact on LAN or your relay.</string>
+    <string name="call_outgoing">Outgoing</string>
+    <string name="call_incoming">Incoming</string>
+    <string name="call_missed">Missed</string>
+    <string name="call_ringing">Ringing…</string>
+    <string name="call_connecting">Establishing encrypted session…</string>
+    <string name="call_waiting_peer">Waiting for peer on network or relay…</string>
+    <string name="call_self_preview">Self test • Camera &amp; Mic active</string>
+    <string name="call_connected">Connected • Encrypted</string>
+    <string name="call_ended">Call ended</string>
+    <string name="call_e2ee_label">End-to-end encrypted</string>
+    <string name="cd_mute">Mute microphone</string>
+    <string name="cd_speaker">Speakerphone</string>
+    <string name="cd_toggle_camera">Toggle camera</string>
+    <string name="cd_flip_camera">Switch camera</string>
+    <string name="cd_end_call">End call</string>
+    <string name="cd_accept_call">Accept call</string>
+
+    <!-- Contact Info & Pairing -->
+    <string name="add_peer_title">Add Encrypted Peer</string>
+    <string name="peer_name_label">Nickname</string>
+    <string name="peer_key_id_label">Key-ID</string>
+    <string name="peer_pubkey_label">Public Key (Base64, optional for LAN)</string>
+    <string name="peer_host_label">LAN IP:Port (optional)</string>
+    <string name="peer_add_button">Save &amp; Connect</string>
+    <string name="my_identity_title">My Key-ID &amp; QR</string>
+    <string name="share_pairing_string">Share Pairing Code</string>
+    <string name="copy_key_id">Copy Key-ID</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
+    <string name="safety_number_title">Verify security code</string>
+    <string name="safety_number_desc">Compare this 60-digit number or QR code with your contact to confirm nobody can intercept your encrypted messages.</string>
+    <string name="mark_verified">Mark as verified</string>
+    <string name="verified_badge">Verified</string>
+    <string name="unverified_badge">Unverified</string>
+    <string name="favorite_action">Favorite</string>
+    <string name="mute_action">Mute</string>
+    <string name="block_action">Block</string>
+    <string name="unblock_action">Unblock</string>
+    <string name="disappearing_messages">Disappearing messages</string>
+    <string name="timer_off">Off</string>
+    <string name="timer_24h">24 hours</string>
+    <string name="timer_7d">7 days</string>
+    <string name="timer_90d">90 days</string>
+    <string name="delete_chat">Delete chat</string>
+    <string name="media_section">Shared media</string>
+    <string name="paste_pairing_code">Paste pairing code</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_account_title">Account &amp; Security</string>
+    <string name="settings_account_sub">Key-ID, zero-tracker audit, wipe keys</string>
+    <string name="settings_privacy_title">Privacy</string>
+    <string name="settings_privacy_sub">Read receipts, disappearing messages</string>
+    <string name="settings_network_title">Network &amp; Relay</string>
+    <string name="settings_network_sub">LAN discovery (NSD), self-hosted WSS relay</string>
+    <string name="settings_chats_title">Chats &amp; Appearance</string>
+    <string name="settings_chats_sub">Theme, wallpaper, encrypted backup</string>
+    <string name="settings_storage_title">Storage &amp; Data</string>
+    <string name="settings_storage_sub">Encrypted vault size, clear cache</string>
+    <string name="settings_language_title">App language</string>
+    <string name="settings_language_sub">Follows system language (EN / DE)</string>
+    <string name="settings_edit_profile">Edit Profile</string>
+    <string name="save_button">Save</string>
+    <string name="cancel_button">Cancel</string>
+    <string name="theme_label">Theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="read_receipts">Read receipts</string>
+    <string name="read_receipts_sub">If turned off, you won\'t send or receive read ticks.</string>
+    <string name="lan_discovery_label">Local Wi-Fi discovery (NSD)</string>
+    <string name="lan_discovery_sub">Allows nearby PrivChat devices on the same Wi-Fi to find you without any server.</string>
+    <string name="relay_url_label">Self-hosted relay URL (wss://)</string>
+    <string name="relay_url_hint">wss://relay.example.com/ws</string>
+    <string name="relay_status_connected">Relay connected</string>
+    <string name="relay_status_disconnected">Direct LAN mode only (no relay)</string>
+    <string name="relay_status_connecting">Connecting to relay…</string>
+    <string name="export_backup">Export encrypted backup</string>
+    <string name="backup_exported">Encrypted backup exported</string>
+    <string name="clear_cache">Clear temporary cache</string>
+    <string name="cache_cleared">Cache cleared</string>
+    <string name="vault_size_label">Encrypted media vault</string>
+    <string name="zero_tracker_title">Privacy Audit</string>
+    <string name="zero_tracker_body">• Phone number shared: None\n• Email shared: None\n• Google / Firebase SDKs: Removed from code and Gradle\n• Strict Privacy Mode (default): No automatic network connections\n• Database: SQLCipher encrypted vault\n• Protocol: libsignal PQXDH (Kyber-1024) + Double Ratchet\n• Files &amp; Media: AES-256-GCM, EXIF/GPS stripped by default\n• Cloud Backup: Disabled (allowBackup=false)</string>
+    <string name="wipe_data_title">Delete all data &amp; regenerate keys</string>
+    <string name="wipe_data_confirm">Performs cryptographic key erasure of the vault DEK and deletes local chats, media, statuses, contacts, and Signal state. Note: flash storage wear-leveling cannot guarantee physical overwriting.</string>
+    <string name="delete_confirm_button">Delete everything</string>
+
+    <!-- Strict Privacy & Standard LAN/Relay Modes + Built-In Private Server -->
+    <string name="mode_section_title">Operating Mode</string>
+    <string name="mode_local_title">Strict Privacy</string>
+    <string name="mode_local_sub">Blocks LAN NSD, direct calls, and unproxied sockets. Default on startup.</string>
+    <string name="mode_private_title">LAN / Relay</string>
+    <string name="mode_private_sub">Allows local Wi-Fi (NSD) discovery and optional self-hosted WSS / Tor relay.</string>
+    <string name="mode_local_badge">STRICT</string>
+    <string name="mode_private_badge">LAN/RELAY</string>
+
+    <string name="private_server_title">Built-in Private Server</string>
+    <string name="private_server_sub">Host your own zero-knowledge encrypted relay directly on this phone</string>
+    <string name="private_server_running">Running • Zero-knowledge relay active</string>
+    <string name="private_server_stopped">Stopped</string>
+    <string name="private_server_token_label">Access Token</string>
+    <string name="private_server_regen_token">Rotate Token</string>
+    <string name="private_server_share_invite">Share Server Invite</string>
+    <string name="private_server_stats">%1$d peers • %2$d queued • %3$d relayed</string>
+    <string name="private_server_rejected">%1$d unauthorized blocked</string>
+    <string name="join_server_title">Connect to a Private Server</string>
+    <string name="join_server_paste">Paste server invite (privchat-srv://)</string>
+    <string name="join_server_connect">Connect</string>
+    <string name="join_server_disconnect">Disconnect</string>
+    <string name="server_status_connected">Private Server connected</string>
+    <string name="server_status_connecting">Connecting to Private Server…</string>
+    <string name="server_status_error">Connection / auth failed</string>
+
+    <string name="flag_secure_title">Block screenshots (FLAG_SECURE)</string>
+    <string name="flag_secure_sub">Prevents screenshots and hides previews in recent apps</string>
+    <string name="auto_purge_cache_title">Auto-purge temp cache</string>
+    <string name="auto_purge_cache_sub">Clears decrypted temp media when leaving the app</string>
+
+    <string name="backup_passphrase_title">Encrypted Backup Passphrase</string>
+    <string name="backup_passphrase_hint">Enter passphrase (min 6 chars)</string>
+    <string name="backup_import">Import encrypted backup</string>
+    <string name="backup_import_success">Restored %1$d encrypted message(s)</string>
+    <string name="backup_import_error">Invalid backup file or wrong passphrase</string>
+
+    <string name="starred_empty">No starred messages yet. Long-press any message in a chat to star it.</string>
+    <string name="in_chat_search_hint">Search messages…</string>
+    <string name="wss_only_warning">Only encrypted wss:// URLs are allowed in Private Mode.</string>
+    <string name="language_hint">Change PrivChat language in Android System Settings → Apps → PrivChat → Language.</string>
+    <string name="status_add_caption">Add a caption (optional)</string>
+
+    <!-- Self-Hosted Relay & Tor Switcher -->
+    <string name="switch_local">Strict</string>
+    <string name="switch_server">Relay</string>
+    <string name="server_kind_label">Server Type</string>
+    <string name="server_kind_local">None (Local Vault Only)</string>
+    <string name="server_kind_phone">Phone Private Server (Wi-Fi)</string>
+    <string name="server_kind_wss">Self-Hosted WSS / Tor Relay</string>
+
+    <!-- Typing & Presence -->
+    <string name="status_typing">typing…</string>
+    <string name="status_online_cloud">online</string>
+    <string name="status_last_seen_prefix">last seen %1$s</string>
+
+    <!-- Media Editor & Video Player -->
+    <string name="media_editor_crop">Crop</string>
+    <string name="media_editor_rotate">Rotate</string>
+    <string name="media_editor_send">Send</string>
+    <string name="crop_free">Free</string>
+    <string name="crop_square">1:1</string>
+    <string name="crop_portrait">4:5</string>
+    <string name="video_play">Play video</string>
+    <string name="video_pause">Pause video</string>
+    <string name="video_mute">Mute video</string>
+    <string name="video_unmute">Unmute video</string>
+
+    <!-- Archive, Multi-select & Wallpapers -->
+    <string name="archived_chats">Archived</string>
+    <string name="archived_empty">No archived chats</string>
+    <string name="action_archive">Archive</string>
+    <string name="action_unarchive">Unarchive</string>
+    <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="selected_count">%1$d selected</string>
+    <string name="wallpaper_title">Chat Wallpaper</string>
+    <string name="wallpaper_default">Default Doodle</string>
+    <string name="wallpaper_solid">Solid Colors</string>
+    <string name="wallpaper_photo">Choose Photo</string>
+    <string name="wallpaper_apply_global">Set for all chats</string>
+    <string name="wallpaper_apply_chat">Set for this chat</string>
+    <string name="wallpaper_reset">Reset to default</string>
+    <string name="settings_wallpaper_title">Global chat wallpaper</string>
+    <string name="settings_wallpaper_sub">Default doodle, colors, or custom photo</string>
+
+    <!-- App Icons (WhatsApp Plus) -->
+    <string name="app_icon_section_title">App Icon (WhatsApp Plus)</string>
+    <string name="app_icon_section_sub">Customize your home screen icon style</string>
+    <string name="app_icon_updated">App icon updated — home screen refreshes shortly</string>
+    <string name="app_icon_emerald">Classic Emerald</string>
+    <string name="app_icon_midnight">Midnight Dark</string>
+    <string name="app_icon_gold">Royal Gold</string>
+    <string name="app_icon_berry">Berry Rose</string>
+    <string name="app_icon_ocean">Ocean Teal</string>
+    <string name="app_icon_minimal">Stealth Minimal</string>
+
+    <!-- Privacy Proof Inspector -->
+    <string name="privacy_proof_title">Zero-Tracking Proof</string>
+    <string name="privacy_proof_row_title">Privacy Audit &amp; Live Proof</string>
+    <string name="privacy_proof_row_sub">Test live encryption &amp; verify 0 trackers</string>
+    <string name="privacy_proof_local_active">Strict Privacy Mode Active</string>
+    <string name="privacy_proof_local_desc">No automatic network connections or NSD broadcasts. Only explicit user-approved relay connections via Tor/Kill Switch policy are allowed.</string>
+    <string name="privacy_proof_self_server_active">LAN / Self-Hosted Relay Mode</string>
+    <string name="privacy_proof_self_server_desc">Zero Google/Firebase SDKs. Traffic only goes to your local Wi-Fi peers or your own configured relay (respecting Tor &amp; Kill Switch).</string>
+    <string name="privacy_proof_sim_title">Live Encryption Test</string>
+    <string name="privacy_proof_sim_sub">Type anything below to see what actually leaves your phone:</string>
+    <string name="privacy_proof_sim_sample">Hello Grandma, everything stays secret!</string>
+    <string name="privacy_proof_sim_reencrypt">Re-encrypt (New IV)</string>
+    <string name="privacy_proof_sim_plain_label">What you type</string>
+    <string name="privacy_proof_sim_cipher_label">What the network / server sees (AES-256-GCM)</string>
+    <string name="privacy_proof_audit_title">Live Build &amp; Device Audit</string>
+    <string name="privacy_proof_chk_analytics">Analytics &amp; Ad SDKs</string>
+    <string name="privacy_proof_chk_analytics_val">0 found (Firebase Analytics / Crashlytics / Ads absent)</string>
+    <string name="privacy_proof_chk_perms">Contacts &amp; Storage Permissions</string>
+    <string name="privacy_proof_chk_perms_val">0 requested (Zero-permission Photo Picker only)</string>
+    <string name="privacy_proof_chk_backup">Cloud Auto-Backup</string>
+    <string name="privacy_proof_chk_backup_ok">Disabled (allowBackup = false)</string>
+    <string name="privacy_proof_chk_http">Unencrypted HTTP Traffic</string>
+    <string name="privacy_proof_chk_http_ok">Blocked (cleartextTraffic = false)</string>
+    <string name="privacy_proof_chk_google_auth">Google Cloud Session</string>
+    <string name="privacy_proof_chk_google_off">Signed out (0 bytes sent to Google)</string>
+    <string name="privacy_proof_chk_google_on">Opted in for worldwide E2EE relay</string>
+    <string name="privacy_proof_modes_title">Is Private Mode even needed?</string>
+    <string name="privacy_proof_modes_desc">All chats ALWAYS use full end-to-end encryption — even in Local Mode! Private Mode only adds optional extras:\n\n• Local Mode (Default): Works immediately on your device &amp; Wi-Fi with zero cloud.\n• Server Mode: Lets you reach family worldwide via encrypted postbox.\n• Extra Shield: Blocks screenshots (FLAG_SECURE) &amp; auto-clears temp cache.</string>
+
+    <!-- Stickers & Tracking-Free GIFs -->
+    <string name="tray_tab_emoji">Emoji</string>
+    <string name="tray_tab_stickers">Stickers</string>
+    <string name="tray_tab_gif">GIFs</string>
+    <string name="sticker_create_btn">New Photo Sticker</string>
+    <string name="sticker_pack_family">Family &amp; Love</string>
+    <string name="sticker_pack_reactions">Reactions</string>
+    <string name="sticker_pack_privacy">Privacy</string>
+    <string name="sticker_pack_celebrate">Celebrate</string>
+    <string name="sticker_maker_title">Create Custom Sticker</string>
+    <string name="sticker_shape_circle">Circle</string>
+    <string name="sticker_shape_rounded">Rounded</string>
+    <string name="sticker_white_border">White WhatsApp border</string>
+    <string name="sticker_save_send">Save &amp; Send</string>
+    <string name="chat_preview_sticker">Sticker</string>
+    <string name="gif_pick_device">Pick GIF from Phone</string>
+    <string name="gif_zero_track_note">No external GIF APIs: PrivChat never connects to Tenor or Giphy, so search queries are not sent to third-party GIF servers.</string>
+    <string name="scroll_to_bottom_cd">Scroll to bottom</string>
+
+    <!-- App Lock & Onboarding Lock -->
+    <string name="ok_button">OK</string>
+    <string name="app_lock_title">PrivChat Locked</string>
+    <string name="app_lock_subtitle">Enter your PIN or passphrase to unlock your encrypted vault.</string>
+    <string name="app_lock_pin_label">6-digit PIN</string>
+    <string name="app_lock_passphrase_label">Passphrase (min 10 chars)</string>
+    <string name="app_lock_unlock_button">Unlock</string>
+    <string name="app_lock_biometric_button">Unlock with biometrics</string>
+    <string name="app_lock_biometric_toggle">Allow strong biometric unlock</string>
+    <string name="app_lock_biometric_sub">Uses BIOMETRIC_STRONG hardware prompt only</string>
+    <string name="app_lock_lockout_format">Too many failed attempts. Wait %1$d s.</string>
+    <string name="app_lock_now_menu">Lock app now</string>
+    <string name="app_lock_not_configured">Not configured</string>
+    <string name="app_lock_updated">App lock updated</string>
+    <string name="settings_app_lock_title">App Lock (PIN / Passphrase)</string>
+    <string name="onboarding_lock_section_title">App Lock (required)</string>
+    <string name="onboarding_lock_confirm_label">Confirm PIN / Passphrase</string>
+    <string name="onboarding_pin_error">PIN must be exactly 6 digits</string>
+    <string name="onboarding_passphrase_error">Passphrase must be at least 10 characters</string>
+    <string name="onboarding_lock_mismatch">PIN / Passphrase confirmation does not match</string>
+
+    <!-- Tor, Kill Switch & Self-Hosted Relay -->
+    <string name="relay_sheet_title">Self-Hosted Relay &amp; Tor</string>
+    <string name="relay_sheet_desc">Connect only to a relay you operate (wss:// or Tor .onion). No hardcoded external servers.</string>
+    <string name="relay_pin_label">TLS SPKI Pin (optional, sha256/...)</string>
+    <string name="relay_clear_button">Disconnect &amp; clear relay URL</string>
+    <string name="relay_advanced_server">Advanced server options</string>
+    <string name="relay_blocked_kill_switch">Blocked by Tor Kill Switch</string>
+    <string name="tor_proxy_title">Route via Tor SOCKS5 (Orbot)</string>
+    <string name="tor_proxy_desc">Uses remote DNS (ATYP=0x03) over 127.0.0.1:9050 to avoid local DNS leaks.</string>
+    <string name="tor_kill_switch_title">Strict Tor Kill Switch</string>
+    <string name="tor_kill_switch_desc">Blocks direct non-LAN connections if Tor is off or unreachable. Never falls back.</string>
+    <string name="tor_probe_button">Check Tor proxy reachability</string>
+    <string name="tor_status_reachable">Tor SOCKS5 proxy reachable</string>
+    <string name="tor_status_unreachable">Tor SOCKS5 proxy unreachable (blocked)</string>
+    <string name="tor_status_active_killswitch">Tor SOCKS5 + Kill Switch active</string>
+
+    <!-- EXIF, Calls & Erasure -->
+    <string name="strip_exif_title">Strip EXIF &amp; GPS metadata</string>
+    <string name="strip_exif_sub">Scrubs camera, date, and location tags before encrypting images</string>
+    <string name="wipe_data_sub">Cryptographic erasure of vault keys (see limitations)</string>
+    <string name="call_blocked_title">Call Blocked for Privacy</string>
+    <string name="call_policy_banner_desc">Voice/video calls are disabled in Strict Privacy Mode or when Tor/Kill Switch is enabled to prevent real-time UDP/IP leaks.</string>
+
+    <!-- Memory Traffic Ledger & Limitations -->
+    <string name="traffic_ledger_title">Live Traffic Ledger (RAM-only)</string>
+    <string name="traffic_ledger_clear">Clear</string>
+    <string name="traffic_ledger_ram_only_note">Stored strictly in memory for this session. Cleared on exit — never written to disk or sent anywhere.</string>
+    <string name="traffic_ledger_empty">No socket events recorded in this session yet.</string>
+    <string name="privacy_limitations_title">Known Remaining Limitations</string>
+    <string name="privacy_limitations_body">• No app can guarantee absolute privacy or security.\n• Flash wear-leveling prevents guaranteed physical overwriting; wiping relies on cryptographic key erasure.\n• Compromised OS, root access, or malicious keyboards can bypass app-level encryption.\n• Tor routing requires an external Tor daemon (e.g. Orbot on port 9050).\n• A relay still observes connection timing, message counts, and approximate packet sizes (mitigated by Tor and no-log config).\n• Direct calls are disabled under Tor/Strict Privacy because real-time media can leak IPs.\n• Legacy ECDH fallback is only avoided once Signal PQXDH prekey bundles are exchanged via v2 QR/pairing.</string>
+</resources>

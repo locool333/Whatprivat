@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="temp_media" path="media_cache/" />
+    <cache-path name="temp_camera" path="camera_capture/" />
+    <files-path name="exports" path="exports/" />
+</paths>

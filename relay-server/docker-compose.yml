@@ -1,0 +1,38 @@
+services:
+  privchat-relay:
+    build: .
+    container_name: privchat-relay
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      RELAY_BIND_HOST: "0.0.0.0"
+      RELAY_PORT: "8080"
+      RELAY_QUEUE_TTL_SECONDS: "600"
+      # Set a shared secret token in your environment before running:
+      RELAY_ACCESS_TOKEN: "${RELAY_ACCESS_TOKEN:-}"
+    logging:
+      driver: "none"
+    networks:
+      - relay_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: privchat-caddy
+    restart: unless-stopped
+    read_only: true
+    ports:
+      - "443:443"
+    volumes:
+      - ./caddy-no-log.Caddyfile:/etc/caddy/Caddyfile:ro
+    logging:
+      driver: "none"
+    networks:
+      - relay_internal
+
+networks:
+  relay_internal:
+    internal: false

@@ -1,0 +1,9 @@
+# Tor v3 Onion Service configuration for PrivChat zero-logging relay
+# Place on a host running Tor and bind RelayServerMain to 127.0.0.1:8080.
+
+Log notice file /dev/null
+SafeLogging 1
+
+HiddenServiceDir /var/lib/tor/privchat_relay/
+HiddenServiceVersion 3
+HiddenServicePort 8080 127.0.0.1:8080

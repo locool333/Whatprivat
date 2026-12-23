@@ -1,0 +1,6 @@
+{
+  "name": "PrivChat",
+  "description": "100% private, zero-tracking, end-to-end encrypted messenger with WhatsApp-style design, LAN P2P, voice notes, media, status, and encrypted calls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

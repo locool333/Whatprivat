@@ -1,0 +1,19 @@
+{
+    admin off
+    log {
+        output discard
+    }
+}
+
+# Replace with your own domain before deployment
+relay.example.invalid {
+    log {
+        output discard
+    }
+    reverse_proxy privchat-relay:8080 {
+        header_up -X-Forwarded-For
+        header_up -X-Real-IP
+        header_up -Forwarded
+        header_up -User-Agent
+    }
+}

@@ -68,7 +68,20 @@ android {
   }
   packaging {
     jniLibs {
-      excludes += "**/libsignal_jni_testing.so"
+      useLegacyPackaging = true
+      excludes += listOf(
+        "**/libsignal_jni_testing.so",
+        "**/libsignal_jni_testing*.so"
+      )
+    }
+    resources {
+      excludes += listOf(
+        "**/*.dylib",
+        "**/*.dll",
+        "**/signal_jni*.dll",
+        "**/libsignal_jni*.dylib",
+        "assets/acknowledgments/libsignal-testing.md"
+      )
     }
   }
 }

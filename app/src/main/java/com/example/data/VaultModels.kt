@@ -1,5 +1,38 @@
 package com.example.data
 
+enum class PrivacyProfile {
+    FAST_PRIVATE,
+    MAX_PRIVACY_TOR,
+    LOCAL_ONLY,
+    OWN_SERVER
+}
+
+enum class SavedServerType {
+    LAN_P2P,
+    PHONE_HOST,
+    FRIEND_SERVER,
+    PI_PC_VPS,
+    WSS_RELAY,
+    TOR_ONION
+}
+
+data class SavedServerConfig(
+    val id: String,
+    val label: String,
+    val type: SavedServerType,
+    val host: String = "",
+    val port: Int = 9443,
+    val url: String = "",
+    val token: String = "",
+    val tlsPinSha256: String = "",
+    val reverseTunnelUrl: String = "",
+    val trusted: Boolean = true,
+    val lastRttMs: Long? = null,
+    val lastReachable: Boolean? = null,
+    val lastCheckedAt: Long = 0L,
+    val lastError: String = ""
+)
+
 data class ContactUi(
     val keyId: String,
     val displayName: String,
@@ -64,6 +97,8 @@ data class MessageUi(
     val deliveryStatus: MessageDeliveryStatus,
     val isStarred: Boolean,
     val isDeleted: Boolean,
+    val isEdited: Boolean = false,
+    val editedAt: Long? = null,
     val timestamp: Long,
     val expiresAt: Long?
 )

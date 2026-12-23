@@ -144,6 +144,12 @@ class SignalProtocolManager(
     private val lock = Any()
     private val senderKeys = ConcurrentHashMap<String, SenderKeyRecord>()
 
+    @Volatile
+    private var cachedLocalIdentityKeyBase64: String? = null
+
+    @Volatile
+    private var cachedPublicPreKeyBundle: SignalPublicPreKeyBundle? = null
+
     private val store = object : SignalProtocolStore {
         override fun getIdentityKeyPair(): IdentityKeyPair = ensureIdentityKeyPairLocked()
         override fun getLocalRegistrationId(): Int = ensureRegistrationIdLocked()
@@ -274,19 +280,25 @@ class SignalProtocolManager(
     }
 
     fun initialize(): SignalPublicPreKeyBundle = synchronized(lock) {
-        ensureIdentityKeyPairLocked()
+        val id = ensureIdentityKeyPairLocked()
         ensureRegistrationIdLocked()
         ensureLocalPreKeysLocked()
-        buildPublicPreKeyBundleLocked()
+        cachedLocalIdentityKeyBase64 = Base64.encodeToString(id.publicKey.serialize(), Base64.NO_WRAP)
+        buildPublicPreKeyBundleLocked().also { cachedPublicPreKeyBundle = it }
     }
+
+    fun getCachedLocalIdentityKeyBase64(): String? = cachedLocalIdentityKeyBase64
+
+    fun getCachedPublicPreKeyBundle(): SignalPublicPreKeyBundle? = cachedPublicPreKeyBundle
 
     fun getLocalIdentityKeyBase64(): String = synchronized(lock) {
         Base64.encodeToString(ensureIdentityKeyPairLocked().publicKey.serialize(), Base64.NO_WRAP)
+            .also { cachedLocalIdentityKeyBase64 = it }
     }
 
     fun getPublicPreKeyBundle(): SignalPublicPreKeyBundle = synchronized(lock) {
         ensureLocalPreKeysLocked()
-        buildPublicPreKeyBundleLocked()
+        buildPublicPreKeyBundleLocked().also { cachedPublicPreKeyBundle = it }
     }
 
     fun hasSession(peerKeyId: String): Boolean = synchronized(lock) {
@@ -444,6 +456,8 @@ class SignalProtocolManager(
 
     fun wipeAll() = synchronized(lock) {
         senderKeys.clear()
+        cachedLocalIdentityKeyBase64 = null
+        cachedPublicPreKeyBundle = null
         bridge.clearAll()
     }
 

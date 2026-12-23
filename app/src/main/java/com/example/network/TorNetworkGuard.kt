@@ -1,6 +1,7 @@
 package com.example.network
 
 import com.example.data.AppOperatingMode
+import com.example.data.PrivacyProfile
 import com.example.data.UserProfile
 import okhttp3.CertificatePinner
 import okhttp3.Dns
@@ -99,6 +100,16 @@ object TorNetworkGuard {
         }
     }
 
+    fun isCarrierGradeNatAddress(host: String): Boolean {
+        val clean = host.trim().lowercase().removePrefix("[").removeSuffix("]")
+        val parts = clean.split(".")
+        if (parts.size != 4) return false
+        val octets = parts.map { it.toIntOrNull() ?: return false }
+        if (octets.any { it !in 0..255 }) return false
+        // RFC 6598 CGNAT range 100.64.0.0/10
+        return octets[0] == 100 && octets[1] in 64..127
+    }
+
     fun isTorProxyReachable(host: String = DEFAULT_ORBOT_HOST, port: Int = DEFAULT_ORBOT_PORT, timeoutMs: Int = 1200): Boolean {
         if (host.isBlank() || port !in 1..65535) return false
         return runCatching {
@@ -109,26 +120,37 @@ object TorNetworkGuard {
         }.getOrDefault(false)
     }
 
-    fun evaluateCallPolicy(profile: UserProfile, peerHost: String?): CallPolicyDecision {
-        if (profile.torProxyEnabled || profile.torKillSwitchEnabled) {
+    fun evaluateCallPolicy(
+        profile: UserProfile,
+        peerHost: String?,
+        hasRelayRoute: Boolean = false
+    ): CallPolicyDecision {
+        if (profile.torProxyEnabled ||
+            profile.torKillSwitchEnabled ||
+            profile.privacyProfile == PrivacyProfile.MAX_PRIVACY_TOR
+        ) {
             return CallPolicyDecision(
                 allowed = false,
-                reason = "Voice/video calls are disabled while Tor protection or the Tor Kill Switch is active because real-time UDP/media leaks cannot be prevented over Tor SOCKS5."
+                reason = "Sprach- und Videoanrufe sind bei aktivem Tor-Schutz oder Kill-Switch deaktiviert, um IP- und Echtzeit-Metadatenlecks zu verhindern."
             )
         }
         if (profile.operatingMode == AppOperatingMode.STRICT_PRIVACY) {
             return CallPolicyDecision(
                 allowed = false,
-                reason = "Calling is disabled in Strict Privacy Mode. Switch to Standard LAN Mode only when communicating on a trusted local Wi-Fi network."
+                reason = "Anrufe sind im reinen Lokal-Modus deaktiviert. Wähle „Schnell & Privat“ oder „Eigener Server“ für verschlüsselte Anrufe."
             )
         }
-        if (peerHost.isNullOrBlank() || !isPrivateLanAddress(peerHost)) {
-            return CallPolicyDecision(
-                allowed = false,
-                reason = "Calls are restricted to verified direct local Wi-Fi (RFC1918 LAN) peers to prevent IP address leaks."
-            )
+        val isLanPeer = !peerHost.isNullOrBlank() && isPrivateLanAddress(peerHost)
+        if (isLanPeer) {
+            return CallPolicyDecision(allowed = true, reason = "Direct encrypted local Wi-Fi call allowed")
         }
-        return CallPolicyDecision(allowed = true, reason = "Direct encrypted local Wi-Fi call allowed")
+        if (hasRelayRoute) {
+            return CallPolicyDecision(allowed = true, reason = "Encrypted server-routed call allowed")
+        }
+        return CallPolicyDecision(
+            allowed = false,
+            reason = "Direktanrufe ohne eigenen Server sind auf das lokale WLAN beschränkt, um deine IP-Adresse nicht offenzulegen. Verbinde zuerst einen eigenen oder befreundeten Server."
+        )
     }
 
     fun buildSafeOkHttpClient(
@@ -140,7 +162,7 @@ object TorNetworkGuard {
         tlsPinSha256: String
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
-            .connectTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
             .pingInterval(25, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)

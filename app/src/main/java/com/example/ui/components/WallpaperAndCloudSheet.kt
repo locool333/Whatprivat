@@ -81,20 +81,14 @@ val CuratedWallpaperTintsDark = listOf(
 @Composable
 fun SelfHostedRelaySheet(
     profile: UserProfile,
-    torProxyReachable: Boolean?,
     relayError: String?,
     onDismiss: () -> Unit,
-    onSaveRelayAndTor: (url: String, pinSha256: String, torEnabled: Boolean, killSwitch: Boolean, torHost: String, torPort: Int) -> Unit,
-    onProbeTor: (host: String, port: Int) -> Unit,
+    onSaveRelay: (url: String, pinSha256: String) -> Unit,
     onOpenAdvancedSettings: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var relayUrl by remember(profile.relayUrl) { mutableStateOf(profile.relayUrl) }
     var tlsPin by remember(profile.relayTlsPinSha256) { mutableStateOf(profile.relayTlsPinSha256) }
-    var torEnabled by remember(profile.torProxyEnabled) { mutableStateOf(profile.torProxyEnabled) }
-    var killSwitch by remember(profile.torKillSwitchEnabled) { mutableStateOf(profile.torKillSwitchEnabled) }
-    var torHost by remember(profile.torProxyHost) { mutableStateOf(profile.torProxyHost) }
-    var torPortText by remember(profile.torProxyPort) { mutableStateOf(profile.torProxyPort.toString()) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
@@ -144,7 +138,7 @@ fun SelfHostedRelaySheet(
                 value = relayUrl,
                 onValueChange = { relayUrl = it; validationError = null },
                 label = { Text(stringResource(R.string.relay_url_label)) },
-                placeholder = { Text("wss://relay.example.org/ws or ws://...onion:8080/ws") },
+                placeholder = { Text(stringResource(R.string.relay_url_hint)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("relay_url_input")
             )
@@ -157,64 +151,6 @@ fun SelfHostedRelaySheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("relay_pin_input")
             )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.tor_proxy_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.tor_proxy_desc), style = MaterialTheme.typography.bodySmall, color = WaTheme.colors.textSecondary)
-                }
-                Switch(checked = torEnabled, onCheckedChange = { torEnabled = it }, modifier = Modifier.testTag("relay_tor_switch"))
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.tor_kill_switch_title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.tor_kill_switch_desc), style = MaterialTheme.typography.bodySmall, color = WaTheme.colors.textSecondary)
-                }
-                Switch(checked = killSwitch, onCheckedChange = { killSwitch = it }, modifier = Modifier.testTag("relay_kill_switch"))
-            }
-
-            if (torEnabled) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = torHost,
-                        onValueChange = { torHost = it },
-                        label = { Text("SOCKS5 Host") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1.4f)
-                    )
-                    OutlinedTextField(
-                        value = torPortText,
-                        onValueChange = { torPortText = it.filter { ch -> ch in '0'..'9' }.take(5) },
-                        label = { Text("Port") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { onProbeTor(torHost, torPortText.toIntOrNull() ?: 9050) },
-                    modifier = Modifier.fillMaxWidth().testTag("relay_probe_tor_btn")
-                ) {
-                    Text(
-                        when (torProxyReachable) {
-                            true -> stringResource(R.string.tor_status_reachable)
-                            false -> stringResource(R.string.tor_status_unreachable)
-                            null -> stringResource(R.string.tor_probe_button)
-                        }
-                    )
-                }
-            }
 
             val err = validationError ?: relayError
             if (!err.isNullOrBlank()) {
@@ -232,20 +168,13 @@ fun SelfHostedRelaySheet(
                 onClick = {
                     val trimmedUrl = relayUrl.trim()
                     if (trimmedUrl.isNotEmpty()) {
-                        val res = TorNetworkGuard.validateRelayUrl(trimmedUrl, torEnabled, killSwitch)
+                        val res = TorNetworkGuard.validateRelayUrl(trimmedUrl, torProxyEnabled = false, torKillSwitchEnabled = false)
                         if (res is RelayUrlValidationResult.Invalid) {
                             validationError = res.reason
                             return@Button
                         }
                     }
-                    onSaveRelayAndTor(
-                        trimmedUrl,
-                        tlsPin.trim(),
-                        torEnabled,
-                        killSwitch,
-                        torHost.trim().ifBlank { "127.0.0.1" },
-                        torPortText.toIntOrNull()?.takeIf { it in 1..65535 } ?: 9050
-                    )
+                    onSaveRelay(trimmedUrl, tlsPin.trim())
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("relay_save_button"),
@@ -259,7 +188,7 @@ fun SelfHostedRelaySheet(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedButton(
                     onClick = {
-                        onSaveRelayAndTor("", "", torEnabled, killSwitch, torHost, torPortText.toIntOrNull() ?: 9050)
+                        onSaveRelay("", "")
                         onDismiss()
                     },
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("relay_disconnect_button")

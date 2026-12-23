@@ -2,10 +2,18 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.graphics.YuvImage
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -14,7 +22,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +68,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -66,8 +78,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.media.ActiveCallSession
 import com.example.media.ActiveCallStatus
@@ -78,6 +92,8 @@ import com.example.ui.theme.WaCallGradientBottom
 import com.example.ui.theme.WaCallGradientTop
 import com.example.ui.theme.WaCallRed
 import com.example.ui.theme.WaGreenAccent
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 
 @Composable
 fun CallScreen(
@@ -87,6 +103,7 @@ fun CallScreen(
     BackHandler { viewModel.endActiveCall() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val remoteVideoFrame by viewModel.remoteVideoFrame.collectAsStateWithLifecycle()
 
     var hasMicPerm by remember {
         mutableStateOf(
@@ -114,6 +131,10 @@ fun CallScreen(
         if (needed.isNotEmpty()) permLauncher.launch(needed.toTypedArray())
     }
 
+    LaunchedEffect(hasMicPerm) {
+        viewModel.updateCallMicPermission(hasMicPerm)
+    }
+
     val pulse = rememberInfiniteTransition(label = "ring_pulse")
     val ringScale by pulse.animateFloat(
         initialValue = 1f,
@@ -122,6 +143,77 @@ fun CallScreen(
         label = "scale"
     )
 
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    var activeCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { activeCameraProvider?.unbindAll() }
+            runCatching { analysisExecutor.shutdown() }
+        }
+    }
+
+    val shouldStreamVideo = session.isVideo &&
+        session.isCameraEnabled &&
+        hasCamPerm &&
+        (session.status == ActiveCallStatus.CONNECTED || session.status == ActiveCallStatus.SELF_TEST_ACTIVE)
+
+    LaunchedEffect(
+        previewViewRef,
+        session.isVideo,
+        session.isCameraEnabled,
+        session.useFrontCamera,
+        shouldStreamVideo,
+        hasCamPerm
+    ) {
+        val pv = previewViewRef ?: return@LaunchedEffect
+        if (!session.isVideo || !session.isCameraEnabled || !hasCamPerm) {
+            runCatching { activeCameraProvider?.unbindAll() }
+            return@LaunchedEffect
+        }
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener({
+            runCatching {
+                val provider = providerFuture.get()
+                activeCameraProvider = provider
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(pv.surfaceProvider)
+                }
+                val selector = if (session.useFrontCamera) {
+                    CameraSelector.DEFAULT_FRONT_CAMERA
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+                provider.unbindAll()
+                if (shouldStreamVideo) {
+                    var lastFrameSentMs = 0L
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+                        .build()
+                    analysis.setAnalyzer(analysisExecutor) { imageProxy ->
+                        try {
+                            val now = System.currentTimeMillis()
+                            if (now - lastFrameSentMs >= 130L) {
+                                lastFrameSentMs = now
+                                val jpeg = encodeImageProxyToJpeg(imageProxy)
+                                if (jpeg != null && jpeg.isNotEmpty()) {
+                                    viewModel.sendCallVideoFrame(jpeg)
+                                }
+                            }
+                        } finally {
+                            imageProxy.close()
+                        }
+                    }
+                    provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                } else {
+                    provider.bindToLifecycle(lifecycleOwner, selector, preview)
+                }
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -129,46 +221,59 @@ fun CallScreen(
                 Brush.verticalGradient(listOf(WaCallGradientTop, WaCallGradientBottom))
             )
     ) {
-        // Real CameraX preview for Video Calls when camera enabled
-        var activeCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
-        DisposableEffect(session.isVideo, session.isCameraEnabled, hasCamPerm) {
-            onDispose {
-                runCatching { activeCameraProvider?.unbindAll() }
-            }
-        }
-        if (session.isVideo && session.isCameraEnabled && hasCamPerm) {
-            AndroidView(
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
-                },
-                update = { previewView ->
-                    val providerFuture = ProcessCameraProvider.getInstance(context)
-                    providerFuture.addListener({
-                        runCatching {
-                            val provider = providerFuture.get()
-                            activeCameraProvider = provider
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-                            val selector = if (session.useFrontCamera) {
-                                CameraSelector.DEFAULT_FRONT_CAMERA
-                            } else {
-                                CameraSelector.DEFAULT_BACK_CAMERA
-                            }
-                            provider.unbindAll()
-                            provider.bindToLifecycle(lifecycleOwner, selector, preview)
-                        }
-                    }, ContextCompat.getMainExecutor(context))
-                },
+        // Remote participant decrypted video stream (full-screen when received)
+        val remoteBitmap = remoteVideoFrame
+        if (session.isVideo && remoteBitmap != null) {
+            Image(
+                bitmap = remoteBitmap.asImageBitmap(),
+                contentDescription = session.peerName,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.25f))
+                    .background(Color.Black.copy(alpha = 0.18f))
             )
+        }
+
+        // Local CameraX preview (full-screen until remote frame arrives, then compact PiP)
+        if (session.isVideo && session.isCameraEnabled && hasCamPerm) {
+            val isPip = remoteBitmap != null
+            AndroidView(
+                factory = { ctx ->
+                    PreviewView(ctx).apply {
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        scaleType = PreviewView.ScaleType.FILL_CENTER
+                        previewViewRef = this
+                    }
+                },
+                update = { pv ->
+                    if (previewViewRef !== pv) previewViewRef = pv
+                },
+                modifier = if (isPip) {
+                    Modifier
+                        .zIndex(2f)
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 56.dp, end = 16.dp)
+                        .width(108.dp)
+                        .height(152.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.5.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                } else {
+                    Modifier.fillMaxSize()
+                }
+            )
+            if (!isPip) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f))
+                )
+            }
+        } else {
+            previewViewRef = null
         }
 
         Column(
@@ -224,8 +329,8 @@ fun CallScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            // Avatar pulse when audio call or camera off
-            if (!session.isVideo || !session.isCameraEnabled || !hasCamPerm) {
+            // Avatar pulse when audio call or neither camera/remote video is active
+            if ((!session.isVideo || !session.isCameraEnabled || !hasCamPerm) && remoteBitmap == null) {
                 Box(contentAlignment = Alignment.Center) {
                     if (session.status == ActiveCallStatus.WAITING_PEER || session.status == ActiveCallStatus.INCOMING_RINGING) {
                         Box(
@@ -339,4 +444,83 @@ private fun CallControlCircle(
             modifier = Modifier.size(25.dp)
         )
     }
+}
+
+private fun encodeImageProxyToJpeg(image: ImageProxy, maxDim: Int = 240, quality: Int = 45): ByteArray? {
+    if (image.format != ImageFormat.YUV_420_888 || image.planes.size < 3) return null
+    val width = image.width
+    val height = image.height
+    val yPlane = image.planes[0]
+    val uPlane = image.planes[1]
+    val vPlane = image.planes[2]
+
+    val nv21 = ByteArray(width * height * 3 / 2)
+
+    val yBuf = yPlane.buffer
+    val yRowStride = yPlane.rowStride
+    val yPixelStride = yPlane.pixelStride
+    var pos = 0
+    for (row in 0 until height) {
+        val rowOffset = row * yRowStride
+        if (yPixelStride == 1) {
+            yBuf.position(rowOffset)
+            yBuf.get(nv21, pos, width)
+            pos += width
+        } else {
+            for (col in 0 until width) {
+                nv21[pos++] = yBuf.get(rowOffset + col * yPixelStride)
+            }
+        }
+    }
+
+    val uvWidth = width / 2
+    val uvHeight = height / 2
+    val uBuf = uPlane.buffer
+    val vBuf = vPlane.buffer
+    val uRowStride = uPlane.rowStride
+    val vRowStride = vPlane.rowStride
+    val uPixelStride = uPlane.pixelStride
+    val vPixelStride = vPlane.pixelStride
+
+    for (row in 0 until uvHeight) {
+        val uRowOff = row * uRowStride
+        val vRowOff = row * vRowStride
+        for (col in 0 until uvWidth) {
+            nv21[pos++] = vBuf.get(vRowOff + col * vPixelStride)
+            nv21[pos++] = uBuf.get(uRowOff + col * uPixelStride)
+        }
+    }
+
+    val yuvImage = YuvImage(nv21, ImageFormat.NV21, width, height, null)
+    val rawJpegOut = ByteArrayOutputStream()
+    if (!yuvImage.compressToJpeg(Rect(0, 0, width, height), 60, rawJpegOut)) return null
+    val rawBytes = rawJpegOut.toByteArray()
+
+    val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+    val rot = image.imageInfo.rotationDegrees
+    val rotated = if (rot != 0) {
+        val m = Matrix().apply { postRotate(rot.toFloat()) }
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true).also {
+            if (it !== decoded) decoded.recycle()
+        }
+    } else {
+        decoded
+    }
+
+    val curMax = maxOf(rotated.width, rotated.height)
+    val scaled = if (curMax > maxDim) {
+        val scale = maxDim.toFloat() / curMax.toFloat()
+        val targetW = (rotated.width * scale).toInt().coerceAtLeast(16)
+        val targetH = (rotated.height * scale).toInt().coerceAtLeast(16)
+        Bitmap.createScaledBitmap(rotated, targetW, targetH, true).also {
+            if (it !== rotated) rotated.recycle()
+        }
+    } else {
+        rotated
+    }
+
+    val finalOut = ByteArrayOutputStream()
+    scaled.compress(Bitmap.CompressFormat.JPEG, quality, finalOut)
+    scaled.recycle()
+    return finalOut.toByteArray()
 }

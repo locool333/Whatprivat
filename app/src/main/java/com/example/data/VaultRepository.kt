@@ -7,12 +7,17 @@ import com.example.crypto.CryptoEngine
 import com.example.crypto.LockCredentialRecord
 import com.example.crypto.SignalProtocolManager
 import com.example.crypto.SignalPublicPreKeyBundle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class VaultRepository(
     private val context: Context,
@@ -21,18 +26,38 @@ class VaultRepository(
     val mediaVault: MediaVaultManager
 ) {
     val signalManager: SignalProtocolManager = SignalProtocolManager(RoomSignalPersistenceBridge(db.signalStateDao()))
+    private val textDecryptCache = ConcurrentHashMap<String, String>()
+
+    fun clearRuntimeCaches() {
+        textDecryptCache.clear()
+        mediaVault.clearMemoryCaches()
+    }
+
+    private fun decryptCached(cipher: String, iv: String): String {
+        if (cipher.isEmpty() || iv.isEmpty()) return ""
+        val key = "$cipher|$iv"
+        textDecryptCache[key]?.let { return it }
+        val plain = CryptoEngine.decryptLocalString(cipher, iv)
+        if (textDecryptCache.size > 600) textDecryptCache.clear()
+        textDecryptCache[key] = plain
+        return plain
+    }
 
     val profileFlow: Flow<UserProfile> = prefs.profileFlow
 
     val contactsFlow: Flow<List<ContactUi>> = db.contactDao().observeAll().map { list ->
         list.map { it.toUi() }
-    }
+    }.flowOn(Dispatchers.IO)
 
-    val conversationsFlow: Flow<List<ConversationUi>> = db.conversationDao().observeAll().map { list ->
-        list.map { entity ->
-            val preview = CryptoEngine.decryptLocalString(entity.lastMessageCipher, entity.lastMessageIv)
-            val draft = CryptoEngine.decryptLocalString(entity.draftTextCipher, entity.draftTextIv)
-            val peer = entity.peerKeyId?.let { db.contactDao().getById(it) }
+    val conversationsFlow: Flow<List<ConversationUi>> = combine(
+        db.conversationDao().observeAll(),
+        db.contactDao().observeAll()
+    ) { convList, contactList ->
+        val peerMap = contactList.associateBy { it.keyId }
+        convList.map { entity ->
+            val preview = decryptCached(entity.lastMessageCipher, entity.lastMessageIv)
+            val draft = decryptCached(entity.draftTextCipher, entity.draftTextIv)
+            val peer = entity.peerKeyId?.let { peerMap[it] }
             ConversationUi(
                 conversationId = entity.conversationId,
                 title = entity.title,
@@ -61,7 +86,7 @@ class VaultRepository(
                 draftText = draft
             )
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     val activeStatusesFlow: Flow<List<StatusUi>> =
         db.statusDao().observeActive(System.currentTimeMillis()).map { list ->
@@ -80,7 +105,7 @@ class VaultRepository(
                     isViewed = entity.isViewed
                 )
             }
-        }
+        }.flowOn(Dispatchers.IO)
 
     val callRecordsFlow: Flow<List<CallRecordUi>> = db.callRecordDao().observeAll().map { list ->
         list.map { entity ->
@@ -97,36 +122,55 @@ class VaultRepository(
                 timestamp = entity.timestamp
             )
         }
-    }
+    }.flowOn(Dispatchers.IO)
 
     fun observeMessages(conversationId: String): Flow<List<MessageUi>> =
-        db.messageDao().observeForConversation(conversationId).map { list -> list.map { it.toUi() } }
+        db.messageDao().observeForConversation(conversationId).map { list -> list.map { it.toUi() } }.flowOn(Dispatchers.IO)
+
+    fun observeLatestMessages(conversationId: String, limit: Int): Flow<List<MessageUi>> =
+        db.messageDao().observeLatestForConversation(conversationId, limit)
+            .map { list -> list.map { it.toUi() } }
+            .flowOn(Dispatchers.IO)
+
+    suspend fun loadOlderMessages(conversationId: String, beforeTimestamp: Long, limit: Int): List<MessageUi> =
+        withContext(Dispatchers.IO) {
+            db.messageDao().loadMessagesBefore(conversationId, beforeTimestamp, limit)
+                .asReversed()
+                .map { it.toUi() }
+        }
+
+    suspend fun countMessagesForConversation(conversationId: String): Int =
+        withContext(Dispatchers.IO) {
+            db.messageDao().countForConversation(conversationId)
+        }
 
     fun observeMediaForConversation(conversationId: String): Flow<List<MessageUi>> =
-        db.messageDao().observeMediaForConversation(conversationId).map { list -> list.map { it.toUi() } }
+        db.messageDao().observeMediaForConversation(conversationId).map { list -> list.map { it.toUi() } }.flowOn(Dispatchers.IO)
 
     fun observeStarredMessages(): Flow<List<MessageUi>> =
-        db.messageDao().observeStarred().map { list -> list.map { it.toUi() } }
+        db.messageDao().observeStarred().map { list -> list.map { it.toUi() } }.flowOn(Dispatchers.IO)
 
     fun observeContact(keyId: String): Flow<ContactUi?> =
-        db.contactDao().observeById(keyId).map { it?.toUi() }
+        db.contactDao().observeById(keyId).map { it?.toUi() }.flowOn(Dispatchers.IO)
 
     suspend fun getContact(keyId: String): ContactEntity? = db.contactDao().getById(keyId)
 
     suspend fun getConversation(conversationId: String): ConversationEntity? =
         db.conversationDao().getById(conversationId)
 
-    suspend fun initializeSignalIdentity(): SignalPublicPreKeyBundle = signalManager.initialize()
+    suspend fun initializeSignalIdentity(): SignalPublicPreKeyBundle = withContext(Dispatchers.IO) {
+        signalManager.initialize()
+    }
 
     suspend fun completeOnboarding(
         displayName: String,
         aboutText: String,
         avatarUri: Uri?,
         selfConversationTitle: String,
-        operatingMode: AppOperatingMode = AppOperatingMode.STRICT_PRIVACY,
+        operatingMode: AppOperatingMode = AppOperatingMode.STANDARD_LAN,
         lockRecord: LockCredentialRecord? = null,
         biometricEnabled: Boolean = false
-    ): UserProfile {
+    ): UserProfile = withContext(Dispatchers.IO) {
         val keyMat = CryptoEngine.generateIdentityKeyMaterial()
         val signalBundle = signalManager.initialize()
         val avatarEncPath = avatarUri?.let { mediaVault.importAndEncryptUri(it, "jpg")?.encPath }
@@ -166,7 +210,7 @@ class VaultRepository(
                 lastMessageAt = System.currentTimeMillis()
             )
         )
-        return prefs.getProfileSnapshot()
+        prefs.getProfileSnapshot()
     }
 
     suspend fun updateMyProfile(displayName: String, aboutText: String, avatarUri: Uri?) {
@@ -209,7 +253,7 @@ class VaultRepository(
             avatarEncPath = existing?.avatarEncPath,
             lanHost = lanHost?.takeIf { it.isNotBlank() } ?: existing?.lanHost,
             lanPort = if (lanPort in 1..65535) lanPort else existing?.lanPort ?: 0,
-            isOnline = isOnline || existing?.isOnline == true,
+            isOnline = isOnline,
             lastSeenAt = if (isOnline) System.currentTimeMillis() else existing?.lastSeenAt ?: 0L,
             isFavorite = existing?.isFavorite ?: false,
             isMuted = existing?.isMuted ?: false,
@@ -234,12 +278,13 @@ class VaultRepository(
         return conv
     }
 
-    suspend fun approvePeerIdentityChange(peerKeyId: String, newIdentityKeyBase64: String) {
-        val norm = peerKeyId.trim().uppercase()
-        signalManager.approveIdentityKeyChange(norm, newIdentityKeyBase64)
-        db.contactDao().updateSignalIdentity(norm, newIdentityKeyBase64)
-        db.contactDao().setVerified(norm, false)
-    }
+    suspend fun approvePeerIdentityChange(peerKeyId: String, newIdentityKeyBase64: String) =
+        withContext(Dispatchers.IO) {
+            val norm = peerKeyId.trim().uppercase()
+            signalManager.approveIdentityKeyChange(norm, newIdentityKeyBase64)
+            db.contactDao().updateSignalIdentity(norm, newIdentityKeyBase64)
+            db.contactDao().setVerified(norm, false)
+        }
 
     suspend fun createGroupConversation(title: String, memberKeyIds: List<String>): ConversationEntity {
         val profile = prefs.getProfileSnapshot()
@@ -262,6 +307,14 @@ class VaultRepository(
     suspend fun updatePeerPresence(keyId: String, online: Boolean, host: String?, port: Int) {
         db.contactDao().updatePresence(keyId, online, host, port, System.currentTimeMillis())
     }
+
+    suspend fun clearAllPeerOnlineFlags() {
+        db.contactDao().clearAllOnlineFlags()
+    }
+
+    suspend fun getAllContactsSnapshot(): List<ContactEntity> = db.contactDao().getAllSnapshot()
+
+    suspend fun getPendingOutgoingMessages(): List<MessageEntity> = db.messageDao().getPendingOutgoingMessages()
 
     suspend fun sendMessage(
         conversationId: String,
@@ -424,6 +477,63 @@ class VaultRepository(
         }
         db.messageDao().softDelete(messageId)
     }
+
+    suspend fun editMessage(messageId: String, newText: String): MessageEntity? = withContext(Dispatchers.IO) {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty()) return@withContext null
+        val existing = db.messageDao().getById(messageId) ?: return@withContext null
+        if (existing.isDeleted || !existing.isFromMe) return@withContext null
+        val enc = CryptoEngine.encryptLocalString(trimmed)
+        val now = System.currentTimeMillis()
+        db.messageDao().updateEditedContent(messageId, enc.ciphertextBase64, enc.ivBase64, now)
+        val conv = db.conversationDao().getById(existing.conversationId)
+        if (conv != null && conv.lastMessageAt <= existing.timestamp + 2L) {
+            db.conversationDao().upsert(
+                conv.copy(lastMessageCipher = enc.ciphertextBase64, lastMessageIv = enc.ivBase64)
+            )
+        }
+        db.messageDao().getById(messageId)
+    }
+
+    suspend fun applyRemoteEdit(messageId: String, newText: String, editedAt: Long) = withContext(Dispatchers.IO) {
+        val existing = db.messageDao().getById(messageId) ?: return@withContext
+        if (existing.isDeleted) return@withContext
+        val enc = CryptoEngine.encryptLocalString(newText)
+        db.messageDao().updateEditedContent(messageId, enc.ciphertextBase64, enc.ivBase64, editedAt)
+        val conv = db.conversationDao().getById(existing.conversationId)
+        if (conv != null && conv.lastMessageAt <= existing.timestamp + 2L) {
+            db.conversationDao().upsert(
+                conv.copy(lastMessageCipher = enc.ciphertextBase64, lastMessageIv = enc.ivBase64)
+            )
+        }
+    }
+
+    suspend fun forwardMessage(source: MessageUi, targetConversationId: String): MessageEntity =
+        withContext(Dispatchers.IO) {
+            val copiedMedia = source.mediaEncPath?.let { path ->
+                val bytes = mediaVault.decryptToBytes(path)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    mediaVault.encryptAndStoreBytes(
+                        rawBytes = bytes,
+                        mimeType = source.mediaMimeType ?: "application/octet-stream",
+                        fileName = source.mediaFileName ?: "fwd_${System.currentTimeMillis()}",
+                        durationMs = source.mediaDurationMs,
+                        stripMetadata = false
+                    )
+                } else null
+            }
+            sendMessage(
+                conversationId = targetConversationId,
+                type = source.type,
+                text = source.text,
+                mediaEncPath = copiedMedia?.encPath,
+                mediaMimeType = copiedMedia?.mimeType ?: source.mediaMimeType,
+                mediaDurationMs = source.mediaDurationMs,
+                mediaSizeBytes = copiedMedia?.sizeBytes ?: source.mediaSizeBytes,
+                mediaFileName = copiedMedia?.fileName ?: source.mediaFileName,
+                waveform = source.waveform
+            )
+        }
 
     suspend fun saveDraft(conversationId: String, text: String) {
         if (text.isBlank()) {
@@ -593,7 +703,7 @@ class VaultRepository(
         db.statusDao().purgeExpired(now)
     }
 
-    suspend fun exportEncryptedBackup(passphrase: String): File {
+    suspend fun exportEncryptedBackup(passphrase: String): File = withContext(Dispatchers.IO) {
         val profile = prefs.getProfileSnapshot()
         val contactsArr = JSONArray()
         db.contactDao().getAllSnapshot().forEach { c ->
@@ -654,13 +764,14 @@ class VaultRepository(
             put("conversations", convsArr)
             put("messages", msgsArr)
         }
-        return mediaVault.exportPassphraseBackup(root.toString(), passphrase)
+        mediaVault.exportPassphraseBackup(root.toString(), passphrase)
     }
 
-    suspend fun importEncryptedBackup(encryptedBytes: ByteArray, passphrase: String): Int {
-        val plainBytes = CryptoEngine.decryptWithPassphrase(encryptedBytes, passphrase) ?: return -1
-        val root = runCatching { JSONObject(String(plainBytes, Charsets.UTF_8)) }.getOrNull() ?: return -1
-        if (root.optString("app") != "PrivChat") return -1
+    suspend fun importEncryptedBackup(encryptedBytes: ByteArray, passphrase: String): Int =
+        withContext(Dispatchers.IO) {
+            val plainBytes = CryptoEngine.decryptWithPassphrase(encryptedBytes, passphrase) ?: return@withContext -1
+            val root = runCatching { JSONObject(String(plainBytes, Charsets.UTF_8)) }.getOrNull() ?: return@withContext -1
+            if (root.optString("app") != "PrivChat") return@withContext -1
         var restored = 0
         root.optJSONArray("contacts")?.let { arr ->
             for (i in 0 until arr.length()) {
@@ -723,10 +834,10 @@ class VaultRepository(
                 restored++
             }
         }
-        return restored
+        restored
     }
 
-    suspend fun wipeEverything() {
+    suspend fun wipeEverything() = withContext(Dispatchers.IO) {
         signalManager.wipeAll()
         db.messageDao().deleteAll()
         db.conversationDao().deleteAll()
@@ -739,14 +850,29 @@ class VaultRepository(
         CryptoEngine.cryptographicEraseVaultKeys()
     }
 
+    suspend fun buildPairingCodeAsync(profile: UserProfile, localAddress: String): String =
+        withContext(Dispatchers.IO) {
+            val bundle = runCatching { signalManager.getPublicPreKeyBundle() }.getOrNull()
+            encodePairingCode(profile, localAddress, bundle)
+        }
+
     fun buildPairingCode(profile: UserProfile, localAddress: String): String {
+        val bundle = signalManager.getCachedPublicPreKeyBundle()
+        return encodePairingCode(profile, localAddress, bundle)
+    }
+
+    private fun encodePairingCode(
+        profile: UserProfile,
+        localAddress: String,
+        bundle: SignalPublicPreKeyBundle?
+    ): String {
         val obj = JSONObject().apply {
             put("v", 2)
             put("id", profile.keyId)
             put("n", profile.displayName)
             put("pk", profile.publicKeyBase64)
             if (localAddress.isNotBlank()) put("a", localAddress)
-            runCatching { signalManager.getPublicPreKeyBundle() }.getOrNull()?.let { b ->
+            bundle?.let { b ->
                 put("spk", JSONObject().apply {
                     put("r", b.registrationId)
                     put("d", b.deviceId)
@@ -844,7 +970,7 @@ class VaultRepository(
         senderKeyId = senderKeyId,
         isFromMe = isFromMe,
         type = runCatching { MessageType.valueOf(type) }.getOrDefault(MessageType.TEXT),
-        text = if (isDeleted) "" else CryptoEngine.decryptLocalString(contentCipher, contentIv),
+        text = if (isDeleted) "" else decryptCached(contentCipher, contentIv),
         mediaEncPath = mediaEncPath,
         mediaMimeType = mediaMimeType,
         mediaDurationMs = mediaDurationMs,
@@ -852,13 +978,15 @@ class VaultRepository(
         mediaFileName = mediaFileName,
         waveform = waveformCsv.split(",").mapNotNull { it.toFloatOrNull() },
         replyToMessageId = replyToMessageId,
-        replyToPreview = CryptoEngine.decryptLocalString(replyToPreviewCipher, replyToPreviewIv),
+        replyToPreview = decryptCached(replyToPreviewCipher, replyToPreviewIv),
         replyToSenderName = replyToSenderName,
         reactions = parseReactions(reactionsJson),
         deliveryStatus = runCatching { MessageDeliveryStatus.valueOf(deliveryStatus) }
             .getOrDefault(MessageDeliveryStatus.SENT),
         isStarred = isStarred,
         isDeleted = isDeleted,
+        isEdited = isEdited,
+        editedAt = editedAt,
         timestamp = timestamp,
         expiresAt = expiresAt
     )

@@ -7,15 +7,18 @@ import android.graphics.Matrix
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import com.example.crypto.CryptoEngine
+import com.example.util.DeviceCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 data class StoredMediaResult(
     val encPath: String,
@@ -33,8 +36,21 @@ class MediaVaultManager(private val context: Context) {
     private val cameraTempDir: File = File(context.cacheDir, "camera_capture").apply { mkdirs() }
     private val exportsDir: File = File(context.filesDir, "exports").apply { mkdirs() }
 
-    private val decryptedBytesCache = ConcurrentHashMap<String, ByteArray>()
-    private val videoThumbCache = ConcurrentHashMap<String, Bitmap>()
+    private val isLowRam = DeviceCompat.isLowRamDevice(context)
+    private val maxBytesCacheKb = if (isLowRam) 6 * 1024 else 16 * 1024
+    private val maxThumbCacheKb = if (isLowRam) 3 * 1024 else 6 * 1024
+    private val maxTempCacheBytes = if (isLowRam) 18L * 1024L * 1024L else 40L * 1024L * 1024L
+
+    private val decryptedBytesCache = object : LruCache<String, ByteArray>(maxBytesCacheKb) {
+        override fun sizeOf(key: String, value: ByteArray): Int = (value.size / 1024).coerceAtLeast(1)
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: ByteArray, newValue: ByteArray?) {
+            CryptoEngine.wipeBytes(oldValue)
+        }
+    }
+
+    private val videoThumbCache = object : LruCache<String, Bitmap>(maxThumbCacheKb) {
+        override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+    }
 
     @Volatile
     var stripExifByDefault: Boolean = true
@@ -45,29 +61,58 @@ class MediaVaultManager(private val context: Context) {
                 val resolver = context.contentResolver
                 val mime = resolver.getType(uri) ?: "application/octet-stream"
                 var fileName = "file_${System.currentTimeMillis()}.$fallbackExt"
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                var declaredSize = -1L
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
-                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) fileName = c.getString(idx) ?: fileName
+                        val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0) fileName = c.getString(nameIdx) ?: fileName
+                        val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0) declaredSize = c.getLong(sizeIdx)
                     }
                 }
+                val durationMs = if (mime.startsWith("video/") || mime.startsWith("audio/")) {
+                    extractDurationFromUri(uri)
+                } else 0L
+
+                val useStreaming = !mime.startsWith("image/") && (declaredSize < 0L || declaredSize > 1_500_000L)
+                if (useStreaming) {
+                    val targetFile = File(vaultDir, "${UUID.randomUUID()}.enc")
+                    val totalBytes = resolver.openInputStream(uri)?.use { inp ->
+                        FileOutputStream(targetFile).use { out ->
+                            CryptoEngine.encryptStreamLocal(inp, out)
+                        }
+                    } ?: return@runCatching null
+                    return@runCatching StoredMediaResult(
+                        encPath = targetFile.absolutePath,
+                        mimeType = mime,
+                        sizeBytes = totalBytes,
+                        durationMs = durationMs,
+                        fileName = fileName,
+                        thumbEncPath = null
+                    )
+                }
+
                 val originalBytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
                 val sanitizedBytes = if (stripExifByDefault && mime.startsWith("image/")) {
                     stripImageMetadata(originalBytes, mime)
                 } else {
                     originalBytes
                 }
-                val durationMs = if (mime.startsWith("video/") || mime.startsWith("audio/")) {
-                    extractDurationFromUri(uri)
-                } else 0L
-                val encBytes = CryptoEngine.encryptLocalBytes(sanitizedBytes)
                 val targetFile = File(vaultDir, "${UUID.randomUUID()}.enc")
-                targetFile.writeBytes(encBytes)
+                if (sanitizedBytes.size > 1_500_000) {
+                    ByteArrayInputStream(sanitizedBytes).use { inp ->
+                        FileOutputStream(targetFile).use { out ->
+                            CryptoEngine.encryptStreamLocal(inp, out)
+                        }
+                    }
+                } else {
+                    targetFile.writeBytes(CryptoEngine.encryptLocalBytes(sanitizedBytes))
+                }
                 val thumbEncPath = if (mime.startsWith("image/")) {
                     createAndEncryptImageThumbnail(sanitizedBytes)
                 } else null
-                if (sanitizedBytes.size <= 4_000_000) {
-                    decryptedBytesCache[targetFile.absolutePath] = sanitizedBytes
+                if (sanitizedBytes.isNotEmpty() && sanitizedBytes.size <= 2_500_000) {
+                    decryptedBytesCache.put(targetFile.absolutePath, sanitizedBytes.copyOf())
                 }
                 StoredMediaResult(
                     encPath = targetFile.absolutePath,
@@ -92,14 +137,21 @@ class MediaVaultManager(private val context: Context) {
         } else {
             rawBytes
         }
-        val encBytes = CryptoEngine.encryptLocalBytes(processed)
         val targetFile = File(vaultDir, "${UUID.randomUUID()}.enc")
-        targetFile.writeBytes(encBytes)
+        if (processed.size > 1_500_000) {
+            ByteArrayInputStream(processed).use { inp ->
+                FileOutputStream(targetFile).use { out ->
+                    CryptoEngine.encryptStreamLocal(inp, out)
+                }
+            }
+        } else {
+            targetFile.writeBytes(CryptoEngine.encryptLocalBytes(processed))
+        }
         val thumbEncPath = if (mimeType.startsWith("image/")) {
             createAndEncryptImageThumbnail(processed)
         } else null
-        if (processed.size <= 4_000_000) {
-            decryptedBytesCache[targetFile.absolutePath] = processed
+        if (processed.isNotEmpty() && processed.size <= 2_500_000) {
+            decryptedBytesCache.put(targetFile.absolutePath, processed.copyOf())
         }
         StoredMediaResult(
             encPath = targetFile.absolutePath,
@@ -119,8 +171,26 @@ class MediaVaultManager(private val context: Context) {
     ): StoredMediaResult? = withContext(Dispatchers.IO) {
         if (!sourceFile.exists() || sourceFile.length() == 0L) return@withContext null
         runCatching {
-            val rawBytes = sourceFile.readBytes()
             val measuredDuration = if (durationMs > 0L) durationMs else extractDurationFromFile(sourceFile)
+            val fileLen = sourceFile.length()
+            if (fileLen > 1_500_000L && !mimeType.startsWith("image/")) {
+                val targetFile = File(vaultDir, "${UUID.randomUUID()}.enc")
+                val plainLen = FileInputStream(sourceFile).use { inp ->
+                    FileOutputStream(targetFile).use { out ->
+                        CryptoEngine.encryptStreamLocal(inp, out)
+                    }
+                }
+                if (deleteSource) sourceFile.delete()
+                return@runCatching StoredMediaResult(
+                    encPath = targetFile.absolutePath,
+                    mimeType = mimeType,
+                    sizeBytes = plainLen,
+                    durationMs = measuredDuration,
+                    fileName = sourceFile.name,
+                    thumbEncPath = null
+                )
+            }
+            val rawBytes = sourceFile.readBytes()
             val stored = encryptAndStoreBytes(rawBytes, mimeType, sourceFile.name, measuredDuration)
             CryptoEngine.wipeBytes(rawBytes)
             if (deleteSource) sourceFile.delete()
@@ -138,7 +208,14 @@ class MediaVaultManager(private val context: Context) {
                     .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
             }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
 
-            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@runCatching null
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val maxAllowed = if (isLowRam) 1440 else 2048
+            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            val sample = if (maxDim > maxAllowed) (maxDim / maxAllowed).coerceAtLeast(1) else 1
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts) ?: return@runCatching null
             val rotated = applyOrientation(decoded, orientation)
             val out = ByteArrayOutputStream()
             val format = when {
@@ -149,7 +226,7 @@ class MediaVaultManager(private val context: Context) {
                 }
                 else -> Bitmap.CompressFormat.JPEG
             }
-            val ok = rotated.compress(format, 92, out)
+            val ok = rotated.compress(format, if (isLowRam) 86 else 92, out)
             if (rotated !== decoded) rotated.recycle()
             decoded.recycle()
             if (ok && out.size() > 0) out.toByteArray() else null
@@ -241,14 +318,35 @@ class MediaVaultManager(private val context: Context) {
 
     suspend fun decryptToBytes(encPath: String?): ByteArray? = withContext(Dispatchers.IO) {
         if (encPath.isNullOrBlank()) return@withContext null
-        decryptedBytesCache[encPath]?.let { return@withContext it }
+        decryptedBytesCache.get(encPath)?.let { cached ->
+            if (cached.isNotEmpty() && !isCorruptedZeroPrefix(cached)) {
+                return@withContext cached.copyOf()
+            } else {
+                decryptedBytesCache.remove(encPath)
+            }
+        }
         val file = File(encPath)
         if (!file.exists()) return@withContext null
         if (!isInsideVaultOrThumbs(file)) return@withContext null
+        if (file.length() > 16L * 1024L * 1024L) {
+            // Large files must be streamed to temp file instead of decoded wholesale into RAM
+            return@withContext null
+        }
         runCatching {
-            val plain = CryptoEngine.decryptLocalBytes(file.readBytes())
-            if (plain.size <= 4_000_000) {
-                decryptedBytesCache[encPath] = plain
+            val header = ByteArray(4)
+            FileInputStream(file).use { it.read(header) }
+            val plain = if (CryptoEngine.isStreamingEnvelope(header)) {
+                val baos = ByteArrayOutputStream()
+                FileInputStream(file).use { inp ->
+                    if (!CryptoEngine.decryptStreamLocal(inp, baos)) return@runCatching null
+                }
+                baos.toByteArray()
+            } else {
+                CryptoEngine.decryptLocalBytes(file.readBytes())
+            }
+            if (plain.isEmpty() || isCorruptedZeroPrefix(plain)) return@runCatching null
+            if (plain.size <= 2_500_000) {
+                decryptedBytesCache.put(encPath, plain.copyOf())
             }
             plain
         }.getOrNull()
@@ -257,29 +355,118 @@ class MediaVaultManager(private val context: Context) {
     suspend fun decryptToTempFile(encPath: String?, extension: String = "tmp"): File? =
         withContext(Dispatchers.IO) {
             if (encPath.isNullOrBlank()) return@withContext null
-            val keyName = "${encPath.hashCode().toUInt()}_${File(encPath).nameWithoutExtension}.$extension"
+            cacheMediaDir.mkdirs()
+            trimTempCacheIfOversize()
+            val srcFile = File(encPath)
+            if (!srcFile.exists() || !isInsideVaultOrThumbs(srcFile)) return@withContext null
+            val keyName = "${encPath.hashCode().toUInt()}_${srcFile.nameWithoutExtension}.$extension"
             val outFile = File(cacheMediaDir, keyName)
-            if (outFile.exists() && outFile.length() > 0L) return@withContext outFile
-            val bytes = decryptToBytes(encPath) ?: return@withContext null
-            outFile.writeBytes(bytes)
-            outFile
+            if (outFile.exists() && outFile.length() > 0L && !isCorruptedZeroHeaderFile(outFile)) {
+                outFile.setLastModified(System.currentTimeMillis())
+                return@withContext outFile
+            }
+            if (outFile.exists()) {
+                runCatching { outFile.delete() }
+            }
+
+            val header = ByteArray(4)
+            runCatching { FileInputStream(srcFile).use { it.read(header) } }
+            val partFile = File(cacheMediaDir, "$keyName.part")
+            val ok = if (CryptoEngine.isStreamingEnvelope(header)) {
+                runCatching {
+                    FileInputStream(srcFile).use { inp ->
+                        FileOutputStream(partFile).use { out ->
+                            CryptoEngine.decryptStreamLocal(inp, out)
+                        }
+                    }
+                }.getOrDefault(false)
+            } else {
+                val bytes = decryptToBytes(encPath)
+                if (bytes != null && bytes.isNotEmpty()) {
+                    partFile.writeBytes(bytes)
+                    CryptoEngine.wipeBytes(bytes)
+                    true
+                } else false
+            }
+            if (!ok || !partFile.exists() || partFile.length() == 0L) {
+                runCatching { partFile.delete() }
+                return@withContext null
+            }
+            if (!partFile.renameTo(outFile)) {
+                runCatching {
+                    partFile.copyTo(outFile, overwrite = true)
+                    partFile.delete()
+                }
+            }
+            if (outFile.exists() && outFile.length() > 0L) outFile else null
         }
+
+    private fun trimTempCacheIfOversize() {
+        val files = cacheMediaDir.listFiles()?.toList().orEmpty()
+        var total = files.sumOf { it.length() }
+        if (total <= maxTempCacheBytes) return
+        files.sortedBy { it.lastModified() }.forEach { f ->
+            if (total <= maxTempCacheBytes / 2) return
+            val len = f.length()
+            if (f.delete()) total -= len
+        }
+    }
+
+    private fun isCorruptedZeroPrefix(bytes: ByteArray): Boolean {
+        if (bytes.size < 16) return false
+        val inspectLen = minOf(64, bytes.size)
+        for (i in 0 until inspectLen) {
+            if (bytes[i] != 0.toByte()) return false
+        }
+        return true
+    }
+
+    private fun isCorruptedZeroHeaderFile(file: File): Boolean = runCatching {
+        val len = minOf(64L, file.length()).toInt()
+        if (len < 16) return@runCatching false
+        val header = ByteArray(len)
+        file.inputStream().use { inp ->
+            var read = 0
+            while (read < len) {
+                val n = inp.read(header, read, len - read)
+                if (n <= 0) break
+                read += n
+            }
+            if (read < 16) return@runCatching false
+            for (i in 0 until read) {
+                if (header[i] != 0.toByte()) return@runCatching false
+            }
+            true
+        }
+    }.getOrDefault(true)
 
     suspend fun extractVideoThumbnail(encPath: String?): Bitmap? = withContext(Dispatchers.IO) {
         if (encPath.isNullOrBlank()) return@withContext null
-        videoThumbCache[encPath]?.let { return@withContext it }
+        videoThumbCache.get(encPath)?.let { return@withContext it }
         val tempVideo = decryptToTempFile(encPath, "mp4") ?: return@withContext null
         val mmr = MediaMetadataRetriever()
         val thumb = try {
             mmr.setDataSource(tempVideo.absolutePath)
-            mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val raw = mmr.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            raw?.let { downscaleBitmap(it, 320) }
         } catch (_: Exception) {
             null
         } finally {
             runCatching { mmr.release() }
         }
-        if (thumb != null) videoThumbCache[encPath] = thumb
+        if (thumb != null) videoThumbCache.put(encPath, thumb)
         thumb
+    }
+
+    private fun downscaleBitmap(bmp: Bitmap, maxDim: Int): Bitmap {
+        val maxSide = maxOf(bmp.width, bmp.height)
+        if (maxSide <= maxDim || maxSide <= 0) return bmp
+        val scale = maxDim.toFloat() / maxSide.toFloat()
+        val w = (bmp.width * scale).toInt().coerceAtLeast(1)
+        val h = (bmp.height * scale).toInt().coerceAtLeast(1)
+        val scaled = Bitmap.createScaledBitmap(bmp, w, h, true)
+        if (scaled !== bmp) bmp.recycle()
+        return scaled
     }
 
     suspend fun secureDeleteMedia(encPath: String?) = withContext(Dispatchers.IO) {
@@ -297,9 +484,9 @@ class MediaVaultManager(private val context: Context) {
         return File(cameraTempDir, "cap_${System.currentTimeMillis()}.$extension")
     }
 
-    fun createVoiceRecordingFile(): File {
+    fun createVoiceRecordingFile(extension: String = "m4a"): File {
         cameraTempDir.mkdirs()
-        return File(cameraTempDir, "voice_${System.currentTimeMillis()}.m4a")
+        return File(cameraTempDir, "voice_${System.currentTimeMillis()}.$extension")
     }
 
     suspend fun calculateVaultSizeBytes(): Long = withContext(Dispatchers.IO) {
@@ -314,12 +501,15 @@ class MediaVaultManager(private val context: Context) {
         c1 + c2
     }
 
+    fun clearMemoryCaches() {
+        decryptedBytesCache.evictAll()
+        videoThumbCache.evictAll()
+    }
+
     suspend fun clearTempCache() = withContext(Dispatchers.IO) {
         cacheMediaDir.listFiles()?.forEach { it.delete() }
         cameraTempDir.listFiles()?.forEach { it.delete() }
-        decryptedBytesCache.values.forEach { CryptoEngine.wipeBytes(it) }
-        decryptedBytesCache.clear()
-        videoThumbCache.clear()
+        clearMemoryCaches()
     }
 
     suspend fun exportPassphraseBackup(jsonContent: String, passphrase: String): File =
@@ -336,9 +526,7 @@ class MediaVaultManager(private val context: Context) {
         cacheMediaDir.listFiles()?.forEach { it.delete() }
         cameraTempDir.listFiles()?.forEach { it.delete() }
         exportsDir.listFiles()?.forEach { it.delete() }
-        decryptedBytesCache.values.forEach { CryptoEngine.wipeBytes(it) }
-        decryptedBytesCache.clear()
-        videoThumbCache.clear()
+        clearMemoryCaches()
     }
 
     private fun isInsideVaultOrThumbs(file: File): Boolean = runCatching {

@@ -5,6 +5,10 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -54,10 +58,26 @@ object CryptoEngine {
     const val PBKDF2_ITERATIONS_V3 = 210_000
     private const val PBKDF2_ITERATIONS_LEGACY_V2 = 120_000
     private const val EC_CURVE = "secp256r1"
+    private const val STREAM_MAGIC = 0x50564332 // "PVC2"
+    private const val STREAM_CHUNK_SIZE = 65_536
     private val secureRandom = SecureRandom()
 
     @Volatile
+    private var cachedMasterKey: SecretKey? = null
+
+    @Volatile
     private var jvmFallbackKey: SecretKey? = null
+
+    @Volatile
+    private var wrappedFallbackFile: File? = null
+
+    fun configureFallbackStorage(filesDir: File) {
+        wrappedFallbackFile = File(filesDir, ".pv_wrap_v1.bin")
+    }
+
+    fun clearRuntimeKeyCache() {
+        cachedMasterKey = null
+    }
 
     fun generateRandomBytes(length: Int): ByteArray {
         require(length > 0) { "Length must be positive" }
@@ -99,10 +119,6 @@ object CryptoEngine {
         return "PV-${hex.substring(0, 4)}-${hex.substring(4, 8)}-${hex.substring(8, 12)}"
     }
 
-    /**
-     * Prevents Key-ID spoofing: verifies that a claimed sender Key-ID cryptographically
-     * matches the SHA-256 fingerprint of the supplied X.509 EC public key.
-     */
     fun verifyKeyIdBinding(claimedKeyId: String, publicKeyBase64: String): Boolean {
         if (claimedKeyId.isBlank() || publicKeyBase64.isBlank()) return false
         return runCatching {
@@ -158,52 +174,76 @@ object CryptoEngine {
     }
 
     fun getOrCreateVaultMasterKey(): SecretKey {
-        return runCatching {
-            val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-            val existing = ks.getKey(VAULT_KEY_ALIAS, null) as? SecretKey
-            if (existing != null) return@runCatching existing
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                val strongBoxKey = runCatching {
-                    val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-                    kg.init(
-                        KeyGenParameterSpec.Builder(
-                            VAULT_KEY_ALIAS,
-                            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        cachedMasterKey?.let { return it }
+        synchronized(this) {
+            cachedMasterKey?.let { return it }
+            val resolved = runCatching {
+                val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+                val existing = ks.getKey(VAULT_KEY_ALIAS, null) as? SecretKey
+                if (existing != null) return@runCatching existing
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val strongBoxKey = runCatching {
+                        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                        kg.init(
+                            KeyGenParameterSpec.Builder(
+                                VAULT_KEY_ALIAS,
+                                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                            )
+                                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                                .setKeySize(256)
+                                .setIsStrongBoxBacked(true)
+                                .build()
                         )
-                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                            .setKeySize(256)
-                            .setIsStrongBoxBacked(true)
-                            .build()
-                    )
-                    kg.generateKey()
-                }.getOrNull()
-                if (strongBoxKey != null) return@runCatching strongBoxKey
+                        kg.generateKey()
+                    }.getOrNull()
+                    if (strongBoxKey != null) return@runCatching strongBoxKey
+                }
+                val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+                val spec = KeyGenParameterSpec.Builder(
+                    VAULT_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build()
+                keyGen.init(spec)
+                keyGen.generateKey()
+            }.getOrElse {
+                loadOrCreateWrappedSoftwareKey()
             }
-            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
-            val spec = KeyGenParameterSpec.Builder(
-                VAULT_KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build()
-            keyGen.init(spec)
-            keyGen.generateKey()
-        }.getOrElse {
-            jvmFallbackKey ?: synchronized(this) {
-                jvmFallbackKey ?: SecretKeySpec(generateRandomBytes(32), "AES").also { jvmFallbackKey = it }
-            }
+            cachedMasterKey = resolved
+            return resolved
         }
     }
 
-    /**
-     * Performs cryptographic erasure of the vault master key in AndroidKeyStore.
-     * Note: Deleting the wrapping key renders all AES-256-GCM wrapped DEKs and vault blobs
-     * cryptographically unreadable, though physical flash storage wear-leveling prevents
-     * guaranteeing deterministic overwrite of historical flash blocks.
-     */
+    private fun loadOrCreateWrappedSoftwareKey(): SecretKey {
+        jvmFallbackKey?.let { return it }
+        val file = wrappedFallbackFile
+        if (file != null) {
+            val deviceBindingPass = "${Build.BOARD}|${Build.BRAND}|${Build.DEVICE}|${Build.FINGERPRINT}|${file.absolutePath}"
+            if (file.exists()) {
+                val raw = runCatching { file.readBytes() }.getOrNull()
+                val unwrapped = raw?.let { decryptWithPassphrase(it, deviceBindingPass) }
+                if (unwrapped != null && unwrapped.size == 32) {
+                    return SecretKeySpec(unwrapped, "AES").also { jvmFallbackKey = it }
+                }
+            }
+            val fresh = generateRandomBytes(32)
+            val sealed = encryptWithPassphrase(fresh, deviceBindingPass)
+            runCatching {
+                file.parentFile?.mkdirs()
+                file.writeBytes(sealed)
+            }
+            val key = SecretKeySpec(fresh, "AES")
+            wipeBytes(fresh)
+            jvmFallbackKey = key
+            return key
+        }
+        return SecretKeySpec(generateRandomBytes(32), "AES").also { jvmFallbackKey = it }
+    }
+
     fun cryptographicEraseVaultKeys() {
         runCatching {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
@@ -212,7 +252,15 @@ object CryptoEngine {
             }
         }
         synchronized(this) {
+            cachedMasterKey = null
             jvmFallbackKey = null
+            runCatching {
+                val f = wrappedFallbackFile
+                if (f != null && f.exists()) {
+                    f.writeBytes(ByteArray(f.length().toInt().coerceIn(32, 4096)))
+                    f.delete()
+                }
+            }
         }
     }
 
@@ -326,6 +374,117 @@ object CryptoEngine {
         return cipher.doFinal(ciphertext)
     }
 
+    /**
+     * Streaming AEAD encryption for large media files (64 KB blocks, O(1) RAM).
+     * Wraps a fresh 256-bit file key under VaultMasterKey so keystore rotation invalidates files.
+     */
+    fun encryptStreamLocal(input: InputStream, output: OutputStream): Long {
+        val fileDek = generateRandomBytes(32)
+        val fileKey = SecretKeySpec(fileDek, "AES")
+        val masterCipher = Cipher.getInstance(AES_GCM)
+        masterCipher.init(Cipher.ENCRYPT_MODE, getOrCreateVaultMasterKey())
+        val masterIv = masterCipher.iv
+        val wrappedDek = masterCipher.doFinal(fileDek)
+        wipeBytes(fileDek)
+
+        val header = ByteBuffer.allocate(4 + 1 + masterIv.size + 2 + wrappedDek.size)
+            .putInt(STREAM_MAGIC)
+            .put(masterIv.size.toByte())
+            .put(masterIv)
+            .putShort(wrappedDek.size.toShort())
+            .put(wrappedDek)
+            .array()
+        output.write(header)
+
+        val buf = ByteArray(STREAM_CHUNK_SIZE)
+        var totalPlainBytes = 0L
+        var chunkIndex = 0L
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            totalPlainBytes += read
+            val iv = generateRandomBytes(GCM_IV_BYTES)
+            val cipher = Cipher.getInstance(AES_GCM)
+            cipher.init(Cipher.ENCRYPT_MODE, fileKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val aad = ByteBuffer.allocate(8).putLong(chunkIndex++).array()
+            cipher.updateAAD(aad)
+            val ct = cipher.doFinal(buf, 0, read)
+            val lenBuf = ByteBuffer.allocate(1 + iv.size + 4)
+                .put(iv.size.toByte())
+                .put(iv)
+                .putInt(ct.size)
+                .array()
+            output.write(lenBuf)
+            output.write(ct)
+        }
+        wipeBytes(buf)
+        output.flush()
+        return totalPlainBytes
+    }
+
+    fun isStreamingEnvelope(firstFourBytes: ByteArray): Boolean {
+        if (firstFourBytes.size < 4) return false
+        return ByteBuffer.wrap(firstFourBytes, 0, 4).int == STREAM_MAGIC
+    }
+
+    fun decryptStreamLocal(input: InputStream, output: OutputStream): Boolean {
+        val magicBytes = ByteArray(4)
+        if (readExact(input, magicBytes) != 4) return false
+        val magic = ByteBuffer.wrap(magicBytes).int
+        if (magic != STREAM_MAGIC) return false
+
+        val masterIvLen = input.read()
+        if (masterIvLen <= 0 || masterIvLen > 32) return false
+        val masterIv = ByteArray(masterIvLen)
+        if (readExact(input, masterIv) != masterIvLen) return false
+
+        val dekLenBytes = ByteArray(2)
+        if (readExact(input, dekLenBytes) != 2) return false
+        val wrappedDekLen = ByteBuffer.wrap(dekLenBytes).short.toInt() and 0xFFFF
+        if (wrappedDekLen <= 0 || wrappedDekLen > 512) return false
+        val wrappedDek = ByteArray(wrappedDekLen)
+        if (readExact(input, wrappedDek) != wrappedDekLen) return false
+
+        val masterCipher = Cipher.getInstance(AES_GCM)
+        masterCipher.init(Cipher.DECRYPT_MODE, getOrCreateVaultMasterKey(), GCMParameterSpec(GCM_TAG_BITS, masterIv))
+        val fileDek = masterCipher.doFinal(wrappedDek)
+        val fileKey = SecretKeySpec(fileDek, "AES")
+        wipeBytes(fileDek)
+
+        var chunkIndex = 0L
+        while (true) {
+            val ivLen = input.read()
+            if (ivLen == -1) break
+            if (ivLen <= 0 || ivLen > 32) return false
+            val iv = ByteArray(ivLen)
+            if (readExact(input, iv) != ivLen) return false
+            val ctLenBytes = ByteArray(4)
+            if (readExact(input, ctLenBytes) != 4) return false
+            val ctLen = ByteBuffer.wrap(ctLenBytes).int
+            if (ctLen <= 0 || ctLen > STREAM_CHUNK_SIZE + 1024) return false
+            val ct = ByteArray(ctLen)
+            if (readExact(input, ct) != ctLen) return false
+            val cipher = Cipher.getInstance(AES_GCM)
+            cipher.init(Cipher.DECRYPT_MODE, fileKey, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val aad = ByteBuffer.allocate(8).putLong(chunkIndex++).array()
+            cipher.updateAAD(aad)
+            val plain = cipher.doFinal(ct)
+            output.write(plain)
+        }
+        output.flush()
+        return true
+    }
+
+    private fun readExact(input: InputStream, dst: ByteArray): Int {
+        var total = 0
+        while (total < dst.size) {
+            val n = input.read(dst, total, dst.size - total)
+            if (n <= 0) break
+            total += n
+        }
+        return total
+    }
+
     fun encryptWithPassphrase(plainBytes: ByteArray, passphrase: String): ByteArray {
         val salt = generateRandomBytes(16)
         val iv = generateRandomBytes(GCM_IV_BYTES)
@@ -395,6 +554,43 @@ object CryptoEngine {
         return SecretKeySpec(derived, "AES")
     }
 
+    fun deriveEphemeralTransportKey(sharedSecret: ByteArray, saltInfo: String): SecretKey {
+        val derived = hkdfSha256(
+            ikm = sharedSecret,
+            salt = "PrivChat-Transport-v3".toByteArray(Charsets.UTF_8),
+            info = saltInfo.toByteArray(Charsets.UTF_8),
+            length = 32
+        )
+        return SecretKeySpec(derived, "AES")
+    }
+
+    fun encryptBytesWithKey(key: SecretKey, plainBytes: ByteArray, aad: ByteArray? = null): ByteArray {
+        val iv = generateRandomBytes(GCM_IV_BYTES)
+        val cipher = Cipher.getInstance(AES_GCM)
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        if (aad != null && aad.isNotEmpty()) cipher.updateAAD(aad)
+        val ct = cipher.doFinal(plainBytes)
+        return ByteArray(1 + iv.size + ct.size).apply {
+            this[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, this, 1, iv.size)
+            System.arraycopy(ct, 0, this, 1 + iv.size, ct.size)
+        }
+    }
+
+    fun decryptBytesWithKey(key: SecretKey, packet: ByteArray, aad: ByteArray? = null): ByteArray? {
+        if (packet.size < 14) return null
+        val ivLen = packet[0].toInt() and 0xFF
+        if (ivLen <= 0 || 1 + ivLen >= packet.size) return null
+        return runCatching {
+            val iv = packet.copyOfRange(1, 1 + ivLen)
+            val ct = packet.copyOfRange(1 + ivLen, packet.size)
+            val cipher = Cipher.getInstance(AES_GCM)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            if (aad != null && aad.isNotEmpty()) cipher.updateAAD(aad)
+            cipher.doFinal(ct)
+        }.getOrNull()
+    }
+
     fun encryptWithKey(key: SecretKey, plainBytes: ByteArray): EncryptedPayload {
         val iv = generateRandomBytes(GCM_IV_BYTES)
         val cipher = Cipher.getInstance(AES_GCM)
@@ -437,7 +633,7 @@ object CryptoEngine {
         return digits.substring(0, 60).chunked(5).joinToString(" ")
     }
 
-    private fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
+    fun hkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArray, length: Int): ByteArray {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(salt, "HmacSHA256"))
         val prk = mac.doFinal(ikm)

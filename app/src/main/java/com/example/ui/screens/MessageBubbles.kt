@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -64,6 +65,7 @@ import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
@@ -222,6 +224,15 @@ fun MessageBubbleRow(
                                     contentDescription = null,
                                     tint = WaStarAmber,
                                     modifier = Modifier.size(11.dp).padding(end = 2.dp)
+                                )
+                            }
+                            if (message.isEdited) {
+                                Text(
+                                    text = stringResource(R.string.message_edited_badge),
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.padding(end = 4.dp)
                                 )
                             }
                             Text(
@@ -470,7 +481,9 @@ fun MessageBubbleRow(
                                 ) {
                                     IconButton(
                                         onClick = { onToggleVoicePlay(message) },
-                                        modifier = Modifier.size(48.dp)
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("voice_play_button_${message.messageId}")
                                     ) {
                                         Icon(
                                             imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -533,8 +546,10 @@ fun MessageBubbleRow(
                                         shape = RoundedCornerShape(50),
                                         color = Color.Black.copy(alpha = if (colors.isDark) 0.25f else 0.08f),
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .clip(RoundedCornerShape(50))
                                             .clickable { onCycleVoiceSpeed() }
+                                            .testTag("voice_speed_button_${message.messageId}")
                                     ) {
                                         Text(
                                             text = "${if (playbackState.speed % 1f == 0f) playbackState.speed.toInt().toString() else playbackState.speed}x",
@@ -617,6 +632,16 @@ fun MessageBubbleRow(
                                 contentDescription = null,
                                 tint = WaStarAmber,
                                 modifier = Modifier.size(12.dp).padding(end = 2.dp)
+                            )
+                        }
+                        if (message.isEdited) {
+                            Text(
+                                text = stringResource(R.string.message_edited_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary.copy(alpha = 0.85f),
+                                fontStyle = FontStyle.Italic,
+                                fontSize = 10.sp,
+                                modifier = Modifier.padding(end = 4.dp)
                             )
                         }
                         Text(

@@ -1,10 +1,15 @@
 package com.example.media
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.media.PlaybackParams
 import android.os.Build
+import com.example.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,7 +20,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
 import kotlin.math.min
 
 data class VoiceRecordingState(
@@ -40,7 +47,7 @@ data class RecordedVoiceResult(
 )
 
 class VoiceMediaHelper(private val context: Context) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recorder: MediaRecorder? = null
     private var recordingFile: File? = null
     private var recordStartTime = 0L
@@ -48,7 +55,10 @@ class VoiceMediaHelper(private val context: Context) {
     private val rawSamples = mutableListOf<Float>()
 
     private var player: MediaPlayer? = null
+    private var prepareJob: Job? = null
     private var playTickerJob: Job? = null
+    private var playbackSessionId: Long = 0L
+    private var audioFocusRequest: AudioFocusRequest? = null
 
     private val _recordingState = MutableStateFlow(VoiceRecordingState())
     val recordingState: StateFlow<VoiceRecordingState> = _recordingState.asStateFlow()
@@ -56,49 +66,81 @@ class VoiceMediaHelper(private val context: Context) {
     private val _playbackState = MutableStateFlow(VoicePlaybackState())
     val playbackState: StateFlow<VoicePlaybackState> = _playbackState.asStateFlow()
 
+    private val _voiceError = MutableStateFlow<String?>(null)
+    val voiceError: StateFlow<String?> = _voiceError.asStateFlow()
+
+    fun clearVoiceError() {
+        _voiceError.value = null
+    }
+
+    fun reportError(message: String) {
+        _voiceError.value = message
+    }
+
     fun startRecording(outputFile: File): Boolean {
         stopRecording(cancel = true)
-        return runCatching {
-            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-            rec.apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                setAudioEncodingBitRate(64000)
-                setAudioSamplingRate(32000)
-                setOutputFile(outputFile.absolutePath)
-                prepare()
-                start()
-            }
-            recorder = rec
-            recordingFile = outputFile
-            recordStartTime = System.currentTimeMillis()
-            rawSamples.clear()
-            _recordingState.value = VoiceRecordingState(isRecording = true, elapsedMs = 0L, amplitudes = emptyList())
-            recordTickerJob = scope.launch {
-                while (isActive) {
-                    val amp = runCatching { rec.maxAmplitude }.getOrDefault(0)
-                    val norm = min(1f, (amp / 14000f).coerceAtLeast(0.08f))
-                    rawSamples.add(norm)
-                    val tail = if (rawSamples.size > 36) rawSamples.takeLast(36) else rawSamples.toList()
-                    _recordingState.value = VoiceRecordingState(
-                        isRecording = true,
-                        elapsedMs = System.currentTimeMillis() - recordStartTime,
-                        amplitudes = tail
-                    )
-                    delay(80L)
+        outputFile.parentFile?.mkdirs()
+
+        val profiles = listOf(
+            44100 to 96000,
+            16000 to 32000
+        )
+
+        for ((sampleRate, bitRate) in profiles) {
+            var candidate: MediaRecorder? = null
+            val started = runCatching {
+                val activeRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(context)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
                 }
+                candidate = activeRecorder
+                activeRecorder.apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(bitRate)
+                    setAudioSamplingRate(sampleRate)
+                    setOutputFile(outputFile.absolutePath)
+                    prepare()
+                    start()
+                }
+                true
+            }.getOrElse {
+                runCatching { candidate?.reset() }
+                runCatching { candidate?.release() }
+                false
             }
-            true
-        }.getOrElse {
-            stopRecording(cancel = true)
-            false
+
+            val activeRecorder = candidate
+            if (started && activeRecorder != null) {
+                recorder = activeRecorder
+                recordingFile = outputFile
+                recordStartTime = System.currentTimeMillis()
+                rawSamples.clear()
+                _recordingState.value = VoiceRecordingState(isRecording = true, elapsedMs = 0L, amplitudes = emptyList())
+                recordTickerJob = scope.launch {
+                    while (isActive) {
+                        val amp = runCatching { activeRecorder.maxAmplitude }.getOrDefault(0)
+                        val norm = min(1f, (amp / 14000f).coerceAtLeast(0.08f))
+                        rawSamples.add(norm)
+                        val tail = if (rawSamples.size > 36) rawSamples.takeLast(36) else rawSamples.toList()
+                        _recordingState.value = VoiceRecordingState(
+                            isRecording = true,
+                            elapsedMs = System.currentTimeMillis() - recordStartTime,
+                            amplitudes = tail
+                        )
+                        delay(80L)
+                    }
+                }
+                return true
+            }
         }
+
+        outputFile.delete()
+        _voiceError.value = context.getString(R.string.voice_record_error)
+        return false
     }
 
     fun stopRecording(cancel: Boolean): RecordedVoiceResult? {
@@ -114,7 +156,10 @@ class VoiceMediaHelper(private val context: Context) {
         rawSamples.clear()
         _recordingState.value = VoiceRecordingState()
 
-        if (cancel || file == null || !file.exists() || duration < 400L) {
+        if (cancel || file == null || !file.exists() || file.length() == 0L || duration < 400L) {
+            if (!cancel && file != null) {
+                _voiceError.value = context.getString(R.string.voice_too_short)
+            }
             file?.delete()
             return null
         }
@@ -127,41 +172,116 @@ class VoiceMediaHelper(private val context: Context) {
 
     fun togglePlay(messageId: String, audioFile: File) {
         val current = _playbackState.value
-        if (current.playingMessageId == messageId && player != null) {
+        val activePlayer = player
+        if (current.playingMessageId == messageId && activePlayer != null) {
             if (current.isPlaying) {
-                runCatching { player?.pause() }
+                runCatching { activePlayer.pause() }
                 playTickerJob?.cancel()
                 _playbackState.value = current.copy(isPlaying = false)
             } else {
-                runCatching { player?.start() }
-                startPlayTicker(messageId)
+                val resumed = runCatching {
+                    activePlayer.start()
+                    if (current.speed != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        runCatching { activePlayer.playbackParams = PlaybackParams().setSpeed(current.speed) }
+                    }
+                    true
+                }.getOrDefault(false)
+                if (resumed) {
+                    _playbackState.value = current.copy(isPlaying = true)
+                    startPlayTicker(messageId, activePlayer)
+                } else {
+                    stopPlayback()
+                    startFreshPlayback(messageId, audioFile)
+                }
             }
             return
         }
 
+        startFreshPlayback(messageId, audioFile)
+    }
+
+    private fun startFreshPlayback(messageId: String, audioFile: File) {
+        if (!audioFile.exists() || audioFile.length() == 0L) {
+            _voiceError.value = context.getString(R.string.voice_file_unavailable)
+            return
+        }
+
         stopPlayback()
-        runCatching {
-            val mp = MediaPlayer().apply {
-                setDataSource(audioFile.absolutePath)
-                prepare()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    playbackParams = PlaybackParams().setSpeed(_playbackState.value.speed)
+        val sessionId = ++playbackSessionId
+        val targetSpeed = _playbackState.value.speed
+
+        prepareJob = scope.launch {
+            var mp: MediaPlayer? = null
+            try {
+                requestAudioFocus()
+                mp = MediaPlayer()
+                val createdMp = mp
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+
+                withContext(Dispatchers.IO) {
+                    createdMp.setAudioAttributes(attrs)
+                    val fdLoaded = runCatching {
+                        FileInputStream(audioFile).use { fis ->
+                            createdMp.setDataSource(fis.fd)
+                        }
+                        true
+                    }.getOrDefault(false)
+                    if (!fdLoaded) {
+                        createdMp.setDataSource(audioFile.absolutePath)
+                    }
+                    createdMp.prepare()
                 }
-                setOnCompletionListener {
+
+                if (!isActive || sessionId != playbackSessionId) {
+                    runCatching { createdMp.release() }
+                    return@launch
+                }
+
+                createdMp.setVolume(1.0f, 1.0f)
+                createdMp.setOnCompletionListener {
+                    if (player === createdMp) {
+                        stopPlayback()
+                    }
+                }
+                createdMp.setOnErrorListener { _, _, _ ->
+                    if (player === createdMp) {
+                        stopPlayback()
+                        _voiceError.value = context.getString(R.string.voice_playback_error)
+                    }
+                    true
+                }
+
+                player = createdMp
+                createdMp.start()
+                if (targetSpeed != 1f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    runCatching {
+                        createdMp.playbackParams = PlaybackParams().setSpeed(targetSpeed)
+                    }
+                }
+
+                val durationMs = runCatching { createdMp.duration.toLong() }.getOrDefault(1L).coerceAtLeast(1L)
+                _playbackState.value = VoicePlaybackState(
+                    playingMessageId = messageId,
+                    isPlaying = true,
+                    progress = 0f,
+                    positionMs = 0L,
+                    durationMs = durationMs,
+                    speed = targetSpeed
+                )
+                startPlayTicker(messageId, createdMp)
+            } catch (ce: CancellationException) {
+                runCatching { mp?.release() }
+                throw ce
+            } catch (_: Exception) {
+                runCatching { mp?.release() }
+                if (sessionId == playbackSessionId) {
                     stopPlayback()
+                    _voiceError.value = context.getString(R.string.voice_playback_error)
                 }
-                start()
             }
-            player = mp
-            _playbackState.value = VoicePlaybackState(
-                playingMessageId = messageId,
-                isPlaying = true,
-                progress = 0f,
-                positionMs = 0L,
-                durationMs = mp.duration.toLong().coerceAtLeast(1L),
-                speed = current.speed
-            )
-            startPlayTicker(messageId)
         }
     }
 
@@ -173,8 +293,9 @@ class VoiceMediaHelper(private val context: Context) {
         }
         _playbackState.value = _playbackState.value.copy(speed = next)
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && player?.isPlaying == true) {
-                player?.playbackParams = PlaybackParams().setSpeed(next)
+            val mp = player
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && mp != null && mp.isPlaying) {
+                mp.playbackParams = PlaybackParams().setSpeed(next)
             }
         }
     }
@@ -183,7 +304,8 @@ class VoiceMediaHelper(private val context: Context) {
         val mp = player ?: return
         if (_playbackState.value.playingMessageId != messageId) return
         val clamped = fraction.coerceIn(0f, 1f)
-        val pos = (mp.duration * clamped).toInt()
+        val dur = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(1)
+        val pos = (dur * clamped).toInt()
         runCatching { mp.seekTo(pos) }
         _playbackState.value = _playbackState.value.copy(
             progress = clamped,
@@ -192,30 +314,83 @@ class VoiceMediaHelper(private val context: Context) {
     }
 
     fun stopPlayback() {
+        playbackSessionId++
+        prepareJob?.cancel()
+        prepareJob = null
         playTickerJob?.cancel()
         playTickerJob = null
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
+        val oldPlayer = player
         player = null
+        runCatching { oldPlayer?.stop() }
+        runCatching { oldPlayer?.release() }
+        abandonAudioFocus()
         _playbackState.value = VoicePlaybackState(speed = _playbackState.value.speed)
     }
 
-    private fun startPlayTicker(messageId: String) {
+    private fun startPlayTicker(messageId: String, expectedPlayer: MediaPlayer) {
         playTickerJob?.cancel()
         playTickerJob = scope.launch {
-            while (isActive) {
-                val mp = player ?: break
-                val dur = mp.duration.toLong().coerceAtLeast(1L)
-                val pos = mp.currentPosition.toLong().coerceAtLeast(0L)
+            var seenPlaying = false
+            var consecutivePaused = 0
+            while (isActive && player === expectedPlayer) {
+                val dur = runCatching { expectedPlayer.duration.toLong() }.getOrDefault(1L).coerceAtLeast(1L)
+                val pos = runCatching { expectedPlayer.currentPosition.toLong() }.getOrDefault(0L).coerceAtLeast(0L)
+                val playing = runCatching { expectedPlayer.isPlaying }.getOrDefault(false)
+                if (playing) {
+                    seenPlaying = true
+                    consecutivePaused = 0
+                } else if (seenPlaying) {
+                    consecutivePaused++
+                }
                 _playbackState.value = _playbackState.value.copy(
                     playingMessageId = messageId,
-                    isPlaying = mp.isPlaying,
+                    isPlaying = playing || !seenPlaying,
                     positionMs = pos,
                     durationMs = dur,
                     progress = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
                 )
-                if (!mp.isPlaying) break
+                if (seenPlaying && !playing && consecutivePaused >= 4) {
+                    if (pos >= dur - 250L) {
+                        stopPlayback()
+                    } else {
+                        _playbackState.value = _playbackState.value.copy(isPlaying = false)
+                    }
+                    break
+                }
                 delay(60L)
+            }
+        }
+    }
+
+    private fun requestAudioFocus() {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(attrs)
+                    .build()
+                audioFocusRequest = req
+                am.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+                audioFocusRequest = null
+            } else {
+                @Suppress("DEPRECATION")
+                am.abandonAudioFocus(null)
             }
         }
     }

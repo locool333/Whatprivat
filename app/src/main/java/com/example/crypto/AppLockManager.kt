@@ -115,6 +115,10 @@ object AppLockManager {
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setNegativeButtonText(negativeButtonText)
             .build()
-        prompt.authenticate(promptInfo)
+        runCatching {
+            prompt.authenticate(promptInfo)
+        }.onFailure { err ->
+            onError(err.localizedMessage ?: "Biometric prompt unavailable")
+        }
     }
 }

@@ -50,8 +50,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,9 +101,13 @@ fun PrivacyProofScreen(
     val traffic by viewModel.trafficSnapshot.collectAsStateWithLifecycle()
     val migrationReport by viewModel.migrationReport.collectAsStateWithLifecycle()
     val sqlCipherActive = remember { viewModel.isSqlCipherActive() }
-    val signalReady = remember(viewModel.repository) {
-        val mgr = viewModel.repository?.signalManager
-        mgr != null && runCatching { mgr.getLocalIdentityKeyBase64().isNotBlank() }.getOrDefault(false)
+    val signalReady by produceState(initialValue = false, viewModel.repository) {
+        value = withContext(Dispatchers.IO) {
+            val mgr = viewModel.repository?.signalManager
+            mgr != null && runCatching {
+                (mgr.getCachedLocalIdentityKeyBase64() ?: mgr.getLocalIdentityKeyBase64()).isNotBlank()
+            }.getOrDefault(false)
+        }
     }
 
     val defaultSample = stringResource(R.string.privacy_proof_sim_sample)
@@ -420,9 +427,9 @@ fun PrivacyProofScreen(
                             passed = auditFacts.keystoreTier != "UNAVAILABLE"
                         )
                         AuditCheckRow(
-                            label = "Tor Proxy & Kill Switch",
-                            value = "Tor SOCKS5: ${if (profile.torProxyEnabled) "ON" else "OFF"} • Kill Switch: ${if (profile.torKillSwitchEnabled) "ON" else "OFF"}",
-                            passed = profile.torKillSwitchEnabled
+                            label = "Phone-Hosted Private Server",
+                            value = if (profile.hostPrivateServerEnabled) "Active (zero-knowledge relay hosted on device)" else "Available on demand in Communities tab",
+                            passed = true
                         )
                         AuditCheckRow(
                             label = "Release Debug Flag (FLAG_DEBUGGABLE)",

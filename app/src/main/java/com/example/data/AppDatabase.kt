@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import com.example.crypto.CryptoEngine
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
 
@@ -23,7 +25,7 @@ import java.io.File
         SignalKyberPreKeyEntity::class,
         SignalReplayIdEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +45,18 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var sqlCipherLoaded = false
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN isEdited INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN editedAt INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_contacts_isOnline ON contacts(isOnline)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_contacts_isSelf ON contacts(isSelf)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_conversations_isArchived_isPinned_lastMessageAt ON conversations(isArchived, isPinned, lastMessageAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_messages_isStarred_timestamp ON messages(isStarred, timestamp)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_messages_isFromMe_deliveryStatus ON messages(isFromMe, deliveryStatus)")
+            }
+        }
+
         private fun ensureSqlCipherLoaded() {
             if (!sqlCipherLoaded) {
                 synchronized(this) {
@@ -61,7 +75,6 @@ abstract class AppDatabase : RoomDatabase() {
                     val isRobolectricJvm = android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
                     val loaded = runCatching { ensureSqlCipherLoaded() }.isSuccess
                     if (!loaded && !isRobolectricJvm) {
-                        // Fail closed on any Android device or emulator: never open unencrypted vault on device.
                         ensureSqlCipherLoaded()
                     }
                     if (loaded) {
@@ -73,10 +86,11 @@ abstract class AppDatabase : RoomDatabase() {
                             DB_NAME
                         )
                             .openHelperFactory(factory)
+                            .addMigrations(MIGRATION_3_4)
+                            .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                             .build()
                             .also {
                                 INSTANCE = it
-                                CryptoEngine.wipeBytes(passphraseCopy)
                             }
                     } else {
                         Room.inMemoryDatabaseBuilder(
@@ -84,10 +98,68 @@ abstract class AppDatabase : RoomDatabase() {
                             AppDatabase::class.java
                         )
                             .allowMainThreadQueries()
+                            .addMigrations(MIGRATION_3_4)
                             .build()
                             .also { INSTANCE = it }
                     }
                 }
+            }
+        }
+
+        fun openVerifiedDatabase(context: Context, rawDek: ByteArray): AppDatabase {
+            require(rawDek.size == 32) { "SQLCipher DEK must be 32 bytes" }
+            val appCtx = context.applicationContext
+            val firstAttempt = getInstance(appCtx, rawDek)
+            val openError = runCatching {
+                firstAttempt.openHelper.writableDatabase
+            }.exceptionOrNull() ?: return firstAttempt
+
+            synchronized(this) {
+                runCatching { INSTANCE?.close() }
+                INSTANCE = null
+
+                val dbFile = appCtx.getDatabasePath(DB_NAME)
+                if (sqlCipherLoaded && dbFile.exists()) {
+                    val migratedFromZeroKey = runCatching {
+                        val legacyDb = SQLiteDatabase.openDatabase(
+                            dbFile.absolutePath,
+                            ByteArray(32),
+                            null,
+                            SQLiteDatabase.OPEN_READWRITE,
+                            null
+                        )
+                        try {
+                            legacyDb.changePassword(rawDek.copyOf())
+                        } finally {
+                            runCatching { legacyDb.close() }
+                        }
+                        true
+                    }.getOrDefault(false)
+
+                    if (migratedFromZeroKey) {
+                        val reopened = getInstance(appCtx, rawDek)
+                        if (runCatching { reopened.openHelper.writableDatabase }.isSuccess) {
+                            return reopened
+                        }
+                        runCatching { INSTANCE?.close() }
+                        INSTANCE = null
+                    }
+                }
+
+                closeAndEraseInstance(appCtx)
+                val fresh = getInstance(appCtx, rawDek)
+                val freshErr = runCatching { fresh.openHelper.writableDatabase }.exceptionOrNull()
+                if (freshErr != null) {
+                    throw RuntimeException("Failed to open SQLCipher vault: ${freshErr.message}", openError)
+                }
+                return fresh
+            }
+        }
+
+        fun closeInstance() {
+            synchronized(this) {
+                runCatching { INSTANCE?.close() }
+                INSTANCE = null
             }
         }
 

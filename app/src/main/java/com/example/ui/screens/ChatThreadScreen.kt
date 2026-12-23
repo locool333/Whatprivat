@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,6 +53,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.InsertEmoticon
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
@@ -143,6 +145,15 @@ fun ChatThreadScreen(
     val messages by viewModel.observeMessages(conversationId).collectAsStateWithLifecycle(initialValue = emptyList())
     val recordingState by viewModel.voiceRecordingState.collectAsStateWithLifecycle()
     val playbackState by viewModel.voicePlaybackState.collectAsStateWithLifecycle()
+    val voiceError by viewModel.voiceError.collectAsStateWithLifecycle()
+
+    LaunchedEffect(voiceError) {
+        val err = voiceError
+        if (!err.isNullOrBlank()) {
+            Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+            viewModel.clearVoiceError()
+        }
+    }
 
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val typingPeers by viewModel.typingPeerKeyIds.collectAsStateWithLifecycle()
@@ -154,6 +165,8 @@ fun ChatThreadScreen(
     var isSearching by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var replyTarget by remember { mutableStateOf<MessageUi?>(null) }
+    var editingMessage by remember { mutableStateOf<MessageUi?>(null) }
+    var showForwardDialogForMessage by remember { mutableStateOf<MessageUi?>(null) }
     var selectedMessage by remember { mutableStateOf<MessageUi?>(null) }
     var mediaViewerTarget by remember { mutableStateOf<MessageUi?>(null) }
     var showAttachSheet by remember { mutableStateOf(false) }
@@ -218,9 +231,14 @@ fun ChatThreadScreen(
         }
     }
 
-    BackHandler(enabled = selectedMessage != null || showEmojiTray || isSearching) {
+    BackHandler(enabled = selectedMessage != null || showEmojiTray || isSearching || editingMessage != null || showForwardDialogForMessage != null) {
         when {
             selectedMessage != null -> selectedMessage = null
+            showForwardDialogForMessage != null -> showForwardDialogForMessage = null
+            editingMessage != null -> {
+                editingMessage = null
+                inputText = ""
+            }
             showEmojiTray -> showEmojiTray = false
             isSearching -> {
                 isSearching = false
@@ -409,6 +427,21 @@ fun ChatThreadScreen(
                             }) {
                                 Icon(Icons.Rounded.ContentCopy, stringResource(R.string.action_copy), tint = colors.textPrimary)
                             }
+                        }
+                        if (sel.isFromMe && sel.type == MessageType.TEXT && !sel.isDeleted) {
+                            IconButton(onClick = {
+                                editingMessage = sel
+                                inputText = sel.text
+                                selectedMessage = null
+                            }) {
+                                Icon(Icons.Rounded.Edit, stringResource(R.string.action_edit), tint = colors.textPrimary)
+                            }
+                        }
+                        IconButton(onClick = {
+                            showForwardDialogForMessage = sel
+                            selectedMessage = null
+                        }) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, stringResource(R.string.action_forward), tint = colors.textPrimary)
                         }
                         IconButton(onClick = { viewModel.deleteMessage(sel.messageId); selectedMessage = null }) {
                             Icon(Icons.Rounded.Delete, stringResource(R.string.action_delete), tint = colors.textPrimary)
@@ -739,6 +772,53 @@ fun ChatThreadScreen(
                 }
             }
 
+            // Edit preview bar
+            AnimatedVisibility(visible = editingMessage != null) {
+                editingMessage?.let { editMsg ->
+                    Surface(
+                        color = colors.composerPillBg,
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(4.dp)
+                                    .height(34.dp)
+                                    .background(WaGreenAccent, RoundedCornerShape(2.dp))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.editing_message_title),
+                                    color = WaGreenAccent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = editMsg.text,
+                                    color = colors.textSecondary,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(onClick = {
+                                editingMessage = null
+                                inputText = ""
+                            }) {
+                                Icon(Icons.Rounded.Close, null, tint = colors.textSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+
             // Reply preview bar
             AnimatedVisibility(visible = replyTarget != null) {
                 replyTarget?.let { rep ->
@@ -925,7 +1005,14 @@ fun ChatThreadScreen(
                             .size(50.dp)
                             .clip(CircleShape)
                             .clickable {
-                                if (inputText.isNotBlank()) {
+                                val editMsg = editingMessage
+                                if (editMsg != null) {
+                                    if (inputText.isNotBlank()) {
+                                        viewModel.editMessage(editMsg.messageId, inputText)
+                                        inputText = ""
+                                        editingMessage = null
+                                    }
+                                } else if (inputText.isNotBlank()) {
                                     viewModel.sendTextMessage(conversationId, inputText, replyTarget)
                                     inputText = ""
                                     replyTarget = null
@@ -1041,6 +1128,77 @@ fun ChatThreadScreen(
             onSelectPhoto = { uri -> viewModel.setConversationWallpaper(conversationId, uri, 0L) },
             onReset = { viewModel.setConversationWallpaper(conversationId, null, 0L) }
         )
+    }
+
+    val forwardTargetMsg = showForwardDialogForMessage
+    if (forwardTargetMsg != null) {
+        val otherConversations = conversations.filter { it.conversationId != conversationId }
+        ModalBottomSheet(
+            onDismissRequest = { showForwardDialogForMessage = null },
+            containerColor = if (colors.isDark) Color(0xFF1F2C34) else Color.White
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.forward_to_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+                if (otherConversations.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.empty_chats_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(vertical = 16.dp)
+                    )
+                } else {
+                    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
+                        items(otherConversations, key = { it.conversationId }) { targetConv ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.forwardMessage(forwardTargetMsg, targetConv.conversationId)
+                                        Toast.makeText(context, R.string.message_forwarded_toast, Toast.LENGTH_SHORT).show()
+                                        showForwardDialogForMessage = null
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 4.dp)
+                            ) {
+                                EncryptedAvatar(
+                                    encPath = targetConv.avatarEncPath,
+                                    mediaVault = viewModel.mediaVault,
+                                    name = targetConv.title,
+                                    size = 44.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = targetConv.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        fontSize = 15.sp
+                                    )
+                                    Text(
+                                        text = targetConv.lastMessagePreview.ifBlank { stringResource(R.string.action_forward) },
+                                        color = colors.textSecondary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+        }
     }
 }
 

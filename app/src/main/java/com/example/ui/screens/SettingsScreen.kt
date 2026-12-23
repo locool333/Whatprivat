@@ -67,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -93,11 +94,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.material.icons.rounded.Delete
 import com.example.R
 import com.example.crypto.AppLockManager
 import com.example.crypto.LockCredentialType
 import com.example.data.AppOperatingMode
 import com.example.data.AppThemeMode
+import com.example.data.PrivacyProfile
+import com.example.data.SavedServerConfig
+import com.example.data.SavedServerType
 import com.example.data.ServerKind
 import com.example.network.RelayConnectionState
 import com.example.network.RelayUrlValidationResult
@@ -125,13 +130,16 @@ fun SettingsScreen(
     val relayState by viewModel.relayState.collectAsStateWithLifecycle()
     val relayError by viewModel.relayError.collectAsStateWithLifecycle()
     val isRelayActive by viewModel.isRelayActive.collectAsStateWithLifecycle()
-    val torProxyReachable by viewModel.torProxyReachable.collectAsStateWithLifecycle()
     val vaultSize by viewModel.vaultSizeBytes.collectAsStateWithLifecycle()
     val cacheSize by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val canBiometric = remember(context) { AppLockManager.canUseStrongBiometric(context) }
 
+    val privateServerStatus by viewModel.privateServerStatus.collectAsStateWithLifecycle()
     var showEditProfile by remember { mutableStateOf(false) }
     var showModeDialog by remember { mutableStateOf(false) }
+    var showPrivacyProfileDialog by remember { mutableStateOf(false) }
+    var showSavedServersDialog by remember { mutableStateOf(false) }
+    var showAddServerDialog by remember { mutableStateOf(false) }
     var showServerKindDialog by remember { mutableStateOf(false) }
     var showRelaySheet by remember { mutableStateOf(false) }
     var showAppLockDialog by remember { mutableStateOf(false) }
@@ -280,18 +288,93 @@ fun SettingsScreen(
                 )
             }
 
-            // Tor SOCKS5 & Self-Hosted Relay Sheet
+            // Privacy Profiles
+            SettingsRow(
+                icon = Icons.Rounded.Security,
+                title = stringResource(R.string.privacy_profile_title),
+                subtitle = when (profile.privacyProfile) {
+                    PrivacyProfile.FAST_PRIVATE -> stringResource(R.string.profile_fast_private_title)
+                    PrivacyProfile.MAX_PRIVACY_TOR -> stringResource(R.string.profile_max_privacy_tor_title)
+                    PrivacyProfile.LOCAL_ONLY -> stringResource(R.string.profile_local_only_title)
+                    PrivacyProfile.OWN_SERVER -> stringResource(R.string.profile_own_server_title)
+                },
+                iconTint = WaGreenAccent,
+                onClick = { showPrivacyProfileDialog = true }
+            )
+
+            // Saved Servers & Relays
+            SettingsRow(
+                icon = Icons.Rounded.Router,
+                title = stringResource(R.string.saved_servers_title),
+                subtitle = if (profile.savedServers.isEmpty()) {
+                    stringResource(R.string.saved_servers_empty)
+                } else {
+                    "${profile.savedServers.size} Server"
+                },
+                iconTint = WaGreenAccent,
+                onClick = { showSavedServersDialog = true }
+            )
+
+            // Pending Approvals Card (when running phone host)
+            if (privateServerStatus.pendingApprovals.isNotEmpty()) {
+                Surface(
+                    color = WaGreenAccent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = stringResource(R.string.server_approvals_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = WaGreenAccent
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        privateServerStatus.pendingApprovals.forEach { pending ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pending.keyId,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = pending.remoteAddress,
+                                        fontSize = 11.sp,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                TextButton(onClick = { viewModel.approvePendingServerPeer(pending.keyId) }) {
+                                    Text(stringResource(R.string.server_approve_btn), color = WaGreenAccent, fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(onClick = { viewModel.rejectPendingServerPeer(pending.keyId) }) {
+                                    Text(stringResource(R.string.server_reject_btn), color = Color.Red)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Self-Hosted Relay Sheet
             SettingsRow(
                 icon = Icons.Rounded.Security,
                 title = stringResource(R.string.relay_sheet_title),
                 subtitle = when {
-                    profile.torProxyEnabled && profile.torKillSwitchEnabled -> stringResource(R.string.tor_status_active_killswitch)
-                    profile.torProxyEnabled -> stringResource(R.string.tor_proxy_title)
                     isRelayActive -> stringResource(R.string.relay_status_connected)
                     profile.relayUrl.isNotBlank() -> profile.relayUrl
                     else -> stringResource(R.string.relay_status_disconnected)
                 },
-                iconTint = if (profile.torProxyEnabled || isRelayActive) WaGreenAccent else colors.textSecondary,
+                iconTint = if (isRelayActive) WaGreenAccent else colors.textSecondary,
                 modifier = Modifier.testTag("settings_tor_relay_row"),
                 onClick = { showRelaySheet = true }
             )
@@ -313,7 +396,7 @@ fun SettingsScreen(
                 subtitle = when (relayState) {
                     RelayConnectionState.CONNECTED -> stringResource(R.string.relay_status_connected)
                     RelayConnectionState.CONNECTING -> stringResource(R.string.relay_status_connecting)
-                    RelayConnectionState.BLOCKED_BY_KILL_SWITCH -> stringResource(R.string.relay_blocked_kill_switch)
+                    RelayConnectionState.BLOCKED_BY_KILL_SWITCH,
                     RelayConnectionState.ERROR -> stringResource(R.string.server_status_error)
                     RelayConnectionState.DISCONNECTED -> stringResource(R.string.relay_status_disconnected)
                 },
@@ -755,9 +838,9 @@ fun SettingsScreen(
 
     if (showNetworkDialog) {
         var relayInput by remember { mutableStateOf(profile.relayUrl) }
-        val validation = remember(relayInput, profile.torProxyEnabled, profile.torKillSwitchEnabled) {
+        val validation = remember(relayInput) {
             if (relayInput.isBlank()) null
-            else TorNetworkGuard.validateRelayUrl(relayInput.trim(), profile.torProxyEnabled, profile.torKillSwitchEnabled)
+            else TorNetworkGuard.validateRelayUrl(relayInput.trim(), torProxyEnabled = false, torKillSwitchEnabled = false)
         }
         val invalidReason = (validation as? RelayUrlValidationResult.Invalid)?.reason
         AlertDialog(
@@ -948,18 +1031,15 @@ fun SettingsScreen(
     if (showRelaySheet) {
         SelfHostedRelaySheet(
             profile = profile,
-            torProxyReachable = torProxyReachable,
             relayError = relayError,
             onDismiss = { showRelaySheet = false },
-            onSaveRelayAndTor = { url, pin, torOn, killSwitch, torHost, torPort ->
-                viewModel.setTorConfig(torOn, killSwitch, torHost, torPort)
+            onSaveRelay = { url, pin ->
                 viewModel.setRelayConfig(url, pin)
                 if (url.isNotBlank()) {
                     viewModel.setServerKind(ServerKind.CUSTOM_WSS)
                     viewModel.setOperatingMode(AppOperatingMode.STANDARD_LAN)
                 }
             },
-            onProbeTor = { host, port -> viewModel.probeTorProxy(host, port) },
             onOpenAdvancedSettings = { showServerKindDialog = true }
         )
     }
@@ -972,6 +1052,209 @@ fun SettingsScreen(
             onSelectTint = { tint -> viewModel.setGlobalWallpaper(null, tint) },
             onSelectPhoto = { uri -> viewModel.setGlobalWallpaper(uri, 0L) },
             onReset = { viewModel.setGlobalWallpaper(null, 0L) }
+        )
+    }
+
+    if (showPrivacyProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyProfileDialog = false },
+            title = { Text(stringResource(R.string.privacy_profile_title)) },
+            text = {
+                Column {
+                    listOf(
+                        PrivacyProfile.FAST_PRIVATE to (R.string.profile_fast_private_title to R.string.profile_fast_private_desc),
+                        PrivacyProfile.MAX_PRIVACY_TOR to (R.string.profile_max_privacy_tor_title to R.string.profile_max_privacy_tor_desc),
+                        PrivacyProfile.LOCAL_ONLY to (R.string.profile_local_only_title to R.string.profile_local_only_desc),
+                        PrivacyProfile.OWN_SERVER to (R.string.profile_own_server_title to R.string.profile_own_server_desc)
+                    ).forEach { (prof, textPair) ->
+                        val (titleRes, descRes) = textPair
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.setPrivacyProfile(prof)
+                                    showPrivacyProfileDialog = false
+                                }
+                                .padding(vertical = 8.dp)
+                        ) {
+                            RadioButton(
+                                selected = profile.privacyProfile == prof,
+                                onClick = {
+                                    viewModel.setPrivacyProfile(prof)
+                                    showPrivacyProfileDialog = false
+                                },
+                                colors = RadioButtonDefaults.colors(selectedColor = WaGreenAccent)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    text = stringResource(titleRes),
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = stringResource(descRes),
+                                    fontSize = 12.sp,
+                                    color = colors.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyProfileDialog = false }) {
+                    Text(stringResource(R.string.cancel_button))
+                }
+            }
+        )
+    }
+
+    if (showSavedServersDialog) {
+        AlertDialog(
+            onDismissRequest = { showSavedServersDialog = false },
+            title = { Text(stringResource(R.string.saved_servers_title)) },
+            text = {
+                Column {
+                    if (profile.savedServers.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.saved_servers_empty),
+                            color = colors.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        profile.savedServers.forEach { server ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = server.label,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = if (server.url.isNotBlank()) server.url else "${server.host}:${server.port}",
+                                        fontSize = 12.sp,
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = colors.textSecondary
+                                    )
+                                    val statusNote = when {
+                                        server.lastReachable == true -> "Online (${server.lastRttMs ?: 0} ms)"
+                                        server.lastReachable == false -> "Offline (${server.lastError.ifBlank { "Nicht erreichbar" }})"
+                                        else -> null
+                                    }
+                                    if (statusNote != null) {
+                                        Text(
+                                            text = statusNote,
+                                            fontSize = 11.sp,
+                                            color = if (server.lastReachable == true) WaGreenAccent else Color.Gray
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = { viewModel.probeSavedServer(server) }) {
+                                    Text(stringResource(R.string.server_probe_ping), fontSize = 12.sp)
+                                }
+                                IconButton(onClick = { viewModel.removeServerConfig(server.id) }) {
+                                    Icon(Icons.Rounded.Delete, null, tint = Color.Gray, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            showSavedServersDialog = false
+                            showAddServerDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.add_server_btn))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSavedServersDialog = false }) {
+                    Text(stringResource(R.string.ok_button))
+                }
+            }
+        )
+    }
+
+    if (showAddServerDialog) {
+        var labelInput by remember { mutableStateOf("") }
+        var hostInput by remember { mutableStateOf("") }
+        var portInput by remember { mutableStateOf("9443") }
+        var urlInput by remember { mutableStateOf("") }
+        var tokenInput by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddServerDialog = false },
+            title = { Text(stringResource(R.string.add_server_btn)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = labelInput,
+                        onValueChange = { labelInput = it },
+                        label = { Text("Name / Bezeichnung") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = hostInput,
+                        onValueChange = { hostInput = it },
+                        label = { Text("IP / Host (z.B. 192.168.1.50)") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = portInput,
+                        onValueChange = { portInput = it },
+                        label = { Text("Port (z.B. 9443)") },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    )
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text(stringResource(R.string.private_server_token_label)) },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmedLabel = labelInput.trim().ifBlank { "Server ${System.currentTimeMillis() % 1000}" }
+                        val trimmedHost = hostInput.trim()
+                        val p = portInput.trim().toIntOrNull() ?: 9443
+                        val server = SavedServerConfig(
+                            id = "srv_${System.currentTimeMillis()}",
+                            label = trimmedLabel,
+                            type = SavedServerType.FRIEND_SERVER,
+                            host = trimmedHost,
+                            port = p,
+                            url = urlInput.trim(),
+                            token = tokenInput.trim()
+                        )
+                        viewModel.saveServerConfig(server)
+                        viewModel.probeSavedServer(server)
+                        showAddServerDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent)
+                ) {
+                    Text(stringResource(R.string.save_button))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddServerDialog = false }) {
+                    Text(stringResource(R.string.cancel_button))
+                }
+            }
         )
     }
 }

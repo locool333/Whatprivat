@@ -124,7 +124,6 @@ fun MainShellScreen(
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val relayError by viewModel.relayError.collectAsStateWithLifecycle()
     val isRelayActive by viewModel.isRelayActive.collectAsStateWithLifecycle()
-    val torProxyReachable by viewModel.torProxyReachable.collectAsStateWithLifecycle()
     val showArchived by viewModel.showArchived.collectAsStateWithLifecycle()
     val allConversations by viewModel.conversations.collectAsStateWithLifecycle()
     val totalUnread by viewModel.totalUnreadCount.collectAsStateWithLifecycle()
@@ -619,18 +618,15 @@ fun MainShellScreen(
         if (showCloudSheet) {
             SelfHostedRelaySheet(
                 profile = profile,
-                torProxyReachable = torProxyReachable,
                 relayError = relayError,
                 onDismiss = { showCloudSheet = false },
-                onSaveRelayAndTor = { url, pin, torOn, killSwitch, torHost, torPort ->
-                    viewModel.setTorConfig(torOn, killSwitch, torHost, torPort)
+                onSaveRelay = { url, pin ->
                     viewModel.setRelayConfig(url, pin)
                     if (url.isNotBlank()) {
                         viewModel.setServerKind(ServerKind.CUSTOM_WSS)
                         viewModel.setOperatingMode(AppOperatingMode.STANDARD_LAN)
                     }
                 },
-                onProbeTor = { host, port -> viewModel.probeTorProxy(host, port) },
                 onOpenAdvancedSettings = onOpenSettings
             )
         }

@@ -3,6 +3,7 @@ package com.example
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -81,6 +83,8 @@ class MainActivity : FragmentActivity() {
             val isLoaded by viewModel.isProfileLoaded.collectAsStateWithLifecycle()
             val isUnlocked by viewModel.isAppUnlocked.collectAsStateWithLifecycle()
             val lockError by viewModel.lockError.collectAsStateWithLifecycle()
+            val onboardingInProgress by viewModel.onboardingInProgress.collectAsStateWithLifecycle()
+            val onboardingError by viewModel.onboardingError.collectAsStateWithLifecycle()
             val lifecycleOwner = LocalLifecycleOwner.current
 
             val biometricAvailable = remember(profile.biometricUnlockEnabled) {
@@ -121,6 +125,9 @@ class MainActivity : FragmentActivity() {
                     }
                 } else if (!profile.isOnboarded) {
                     OnboardingScreen(
+                        isSubmitting = onboardingInProgress,
+                        externalError = onboardingError,
+                        onClearExternalError = { viewModel.clearOnboardingError() },
                         onCreateIdentity = { name, about, avatarUri, selfTitle, mode, secret, lockType, bio ->
                             viewModel.completeOnboarding(name, about, avatarUri, selfTitle, mode, secret, lockType, bio)
                         }
@@ -153,12 +160,22 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun PrivChatAppRoot(viewModel: PrivChatViewModel) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val activeCall by viewModel.activeCall.collectAsStateWithLifecycle()
     val callPolicyNotice by viewModel.callPolicyNotice.collectAsStateWithLifecycle()
+    val uiNotice by viewModel.uiNotice.collectAsStateWithLifecycle()
     var activeStatusGroup by remember { mutableStateOf<StatusGroupUi?>(null) }
     var showAddPeerDialog by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiNotice) {
+        val msg = uiNotice
+        if (!msg.isNullOrBlank()) {
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            viewModel.clearUiNotice()
+        }
+    }
 
     val quickStatusMediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()

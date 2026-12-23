@@ -22,12 +22,10 @@ import androidx.compose.material.icons.automirrored.rounded.CallMade
 import androidx.compose.material.icons.automirrored.rounded.CallMissed
 import androidx.compose.material.icons.automirrored.rounded.CallReceived
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.AppOperatingMode
 import com.example.data.CallDirection
 import com.example.data.CallType
 import com.example.ui.PrivChatViewModel
@@ -58,13 +55,9 @@ fun CallsTabScreen(
 ) {
     val context = LocalContext.current
     val colors = WaTheme.colors
-    val profile by viewModel.profile.collectAsStateWithLifecycle()
     val callRecords by viewModel.callRecords.collectAsStateWithLifecycle()
     val contacts by viewModel.contacts.collectAsStateWithLifecycle()
     val favorites = remember(contacts) { contacts.filter { !it.isSelf && it.isFavorite } }
-    val callsBlockedByPolicy = profile.torProxyEnabled ||
-        profile.torKillSwitchEnabled ||
-        profile.operatingMode == AppOperatingMode.STRICT_PRIVACY
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = 100.dp),
@@ -72,44 +65,6 @@ fun CallsTabScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        if (callsBlockedByPolicy) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = colors.e2eeBannerBg,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.Top,
-                        modifier = Modifier.padding(14.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = colors.e2eeBannerText,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = stringResource(R.string.call_blocked_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.e2eeBannerText
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = stringResource(R.string.call_policy_banner_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.e2eeBannerText
-                            )
-                        }
-                    }
-                }
-            }
-        }
         if (favorites.isNotEmpty()) {
             item {
                 Text(

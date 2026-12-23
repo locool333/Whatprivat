@@ -11,8 +11,8 @@
     <string name="onboarding_add_photo">Add profile photo</string>
     <string name="onboarding_start_button">Start PrivChat</string>
     <string name="onboarding_privacy_badge">Signal PQXDH + SQLCipher + AES-256-GCM</string>
-    <string name="onboarding_zero_track_pill">Zero Google/Firebase SDKs • Strict Privacy Default</string>
-    <string name="onboarding_later_hint">Strict Privacy Mode keeps external network sockets blocked until you configure LAN or a self-hosted relay.</string>
+    <string name="onboarding_zero_track_pill">Zero Google/Firebase SDKs • Full E2EE</string>
+    <string name="onboarding_later_hint">All chats, photos, voice messages, and calls work immediately on Wi-Fi or via your own phone-hosted server.</string>
     <string name="onboarding_name_error">Please enter your name</string>
 
     <!-- Navigation Tabs -->
@@ -96,6 +96,10 @@
     <string name="permission_mic_required">Microphone permission is needed to record voice messages.</string>
     <string name="permission_camera_required">Camera permission is needed to capture photos and video calls.</string>
     <string name="caption_hint">Add a caption…</string>
+    <string name="voice_playback_error">Could not play this voice message.</string>
+    <string name="voice_file_unavailable">Audio file is unavailable or corrupted.</string>
+    <string name="voice_record_error">Could not start microphone recording.</string>
+    <string name="voice_too_short">Hold or record a little longer to send a voice message.</string>
 
     <!-- Updates / Status Screen -->
     <string name="updates_status_title">Status</string>
@@ -221,27 +225,30 @@
     <string name="cache_cleared">Cache cleared</string>
     <string name="vault_size_label">Encrypted media vault</string>
     <string name="zero_tracker_title">Privacy Audit</string>
-    <string name="zero_tracker_body">• Phone number shared: None\n• Email shared: None\n• Google / Firebase SDKs: Removed from code and Gradle\n• Strict Privacy Mode (default): No automatic network connections\n• Database: SQLCipher encrypted vault\n• Protocol: libsignal PQXDH (Kyber-1024) + Double Ratchet\n• Files &amp; Media: AES-256-GCM, EXIF/GPS stripped by default\n• Cloud Backup: Disabled (allowBackup=false)</string>
+    <string name="zero_tracker_body">• Phone number shared: None\n• Email shared: None\n• Google / Firebase SDKs: Removed from code and Gradle\n• Zero-Knowledge Relay: Can be hosted directly on your phone\n• Database: SQLCipher encrypted vault\n• Protocol: libsignal PQXDH (Kyber-1024) + Double Ratchet\n• Files &amp; Media: AES-256-GCM, EXIF/GPS stripped by default\n• Cloud Backup: Disabled (allowBackup=false)</string>
     <string name="wipe_data_title">Delete all data &amp; regenerate keys</string>
     <string name="wipe_data_confirm">Performs cryptographic key erasure of the vault DEK and deletes local chats, media, statuses, contacts, and Signal state. Note: flash storage wear-leveling cannot guarantee physical overwriting.</string>
     <string name="delete_confirm_button">Delete everything</string>
 
-    <!-- Strict Privacy & Standard LAN/Relay Modes + Built-In Private Server -->
-    <string name="mode_section_title">Operating Mode</string>
-    <string name="mode_local_title">Strict Privacy</string>
-    <string name="mode_local_sub">Blocks LAN NSD, direct calls, and unproxied sockets. Default on startup.</string>
-    <string name="mode_private_title">LAN / Relay</string>
-    <string name="mode_private_sub">Allows local Wi-Fi (NSD) discovery and optional self-hosted WSS / Tor relay.</string>
-    <string name="mode_local_badge">STRICT</string>
-    <string name="mode_private_badge">LAN/RELAY</string>
+    <!-- Network Modes & Built-In Private Server -->
+    <string name="mode_section_title">Network Mode</string>
+    <string name="mode_local_title">Direct Wi-Fi</string>
+    <string name="mode_local_sub">Direct encrypted messaging and calls on your Wi-Fi without any server.</string>
+    <string name="mode_private_title">Wi-Fi &amp; Server</string>
+    <string name="mode_private_sub">Allows local Wi-Fi (NSD), a phone-hosted private server, or your own WSS relay.</string>
+    <string name="mode_local_badge">WI-FI</string>
+    <string name="mode_private_badge">SERVER</string>
 
-    <string name="private_server_title">Built-in Private Server</string>
-    <string name="private_server_sub">Host your own zero-knowledge encrypted relay directly on this phone</string>
-    <string name="private_server_running">Running • Zero-knowledge relay active</string>
+    <string name="private_server_title">Host Your Own Private Server</string>
+    <string name="private_server_sub">Turn this phone into a Zero-Knowledge encrypted relay — full privacy, no third-party servers</string>
+    <string name="private_server_running">Running on this phone • Zero-Knowledge active</string>
     <string name="private_server_stopped">Stopped</string>
     <string name="private_server_token_label">Access Token</string>
     <string name="private_server_regen_token">Rotate Token</string>
     <string name="private_server_share_invite">Share Server Invite</string>
+    <string name="private_server_copy_invite">Copy Invite</string>
+    <string name="private_server_connected_clients">Connected devices (%1$d)</string>
+    <string name="private_server_scan_hint">Scan this QR code on another phone or paste the invite link under Communities → Connect to a Private Server.</string>
     <string name="private_server_stats">%1$d peers • %2$d queued • %3$d relayed</string>
     <string name="private_server_rejected">%1$d unauthorized blocked</string>
     <string name="join_server_title">Connect to a Private Server</string>
@@ -269,13 +276,13 @@
     <string name="language_hint">Change PrivChat language in Android System Settings → Apps → PrivChat → Language.</string>
     <string name="status_add_caption">Add a caption (optional)</string>
 
-    <!-- Self-Hosted Relay & Tor Switcher -->
-    <string name="switch_local">Strict</string>
-    <string name="switch_server">Relay</string>
+    <!-- Self-Hosted Relay Switcher -->
+    <string name="switch_local">Wi-Fi</string>
+    <string name="switch_server">Server</string>
     <string name="server_kind_label">Server Type</string>
-    <string name="server_kind_local">None (Local Vault Only)</string>
+    <string name="server_kind_local">None (Direct Wi-Fi Only)</string>
     <string name="server_kind_phone">Phone Private Server (Wi-Fi)</string>
-    <string name="server_kind_wss">Self-Hosted WSS / Tor Relay</string>
+    <string name="server_kind_wss">Self-Hosted WSS Relay</string>
 
     <!-- Typing & Presence -->
     <string name="status_typing">typing…</string>
@@ -329,10 +336,10 @@
     <string name="privacy_proof_title">Zero-Tracking Proof</string>
     <string name="privacy_proof_row_title">Privacy Audit &amp; Live Proof</string>
     <string name="privacy_proof_row_sub">Test live encryption &amp; verify 0 trackers</string>
-    <string name="privacy_proof_local_active">Strict Privacy Mode Active</string>
-    <string name="privacy_proof_local_desc">No automatic network connections or NSD broadcasts. Only explicit user-approved relay connections via Tor/Kill Switch policy are allowed.</string>
-    <string name="privacy_proof_self_server_active">LAN / Self-Hosted Relay Mode</string>
-    <string name="privacy_proof_self_server_desc">Zero Google/Firebase SDKs. Traffic only goes to your local Wi-Fi peers or your own configured relay (respecting Tor &amp; Kill Switch).</string>
+    <string name="privacy_proof_local_active">Direct Wi-Fi E2EE Active</string>
+    <string name="privacy_proof_local_desc">Zero Google/Firebase trackers. Messages, media, voice memos, and calls stay end-to-end encrypted directly between your Wi-Fi devices.</string>
+    <string name="privacy_proof_self_server_active">Private Server &amp; Wi-Fi Relay Active</string>
+    <string name="privacy_proof_self_server_desc">Zero Google/Firebase SDKs. Encrypted traffic routes only via your Wi-Fi peers, your phone-hosted zero-knowledge server, or your own WSS relay.</string>
     <string name="privacy_proof_sim_title">Live Encryption Test</string>
     <string name="privacy_proof_sim_sub">Type anything below to see what actually leaves your phone:</string>
     <string name="privacy_proof_sim_sample">Hello Grandma, everything stays secret!</string>
@@ -394,28 +401,23 @@
     <string name="onboarding_passphrase_error">Passphrase must be at least 10 characters</string>
     <string name="onboarding_lock_mismatch">PIN / Passphrase confirmation does not match</string>
 
-    <!-- Tor, Kill Switch & Self-Hosted Relay -->
-    <string name="relay_sheet_title">Self-Hosted Relay &amp; Tor</string>
-    <string name="relay_sheet_desc">Connect only to a relay you operate (wss:// or Tor .onion). No hardcoded external servers.</string>
+    <!-- Self-Hosted Relay -->
+    <string name="relay_sheet_title">Self-Hosted WSS Relay</string>
+    <string name="relay_sheet_desc">Connect to your own encrypted WSS relay (wss://), or host a Zero-Knowledge server right on your phone under Communities.</string>
     <string name="relay_pin_label">TLS SPKI Pin (optional, sha256/...)</string>
     <string name="relay_clear_button">Disconnect &amp; clear relay URL</string>
     <string name="relay_advanced_server">Advanced server options</string>
-    <string name="relay_blocked_kill_switch">Blocked by Tor Kill Switch</string>
-    <string name="tor_proxy_title">Route via Tor SOCKS5 (Orbot)</string>
-    <string name="tor_proxy_desc">Uses remote DNS (ATYP=0x03) over 127.0.0.1:9050 to avoid local DNS leaks.</string>
-    <string name="tor_kill_switch_title">Strict Tor Kill Switch</string>
-    <string name="tor_kill_switch_desc">Blocks direct non-LAN connections if Tor is off or unreachable. Never falls back.</string>
-    <string name="tor_probe_button">Check Tor proxy reachability</string>
-    <string name="tor_status_reachable">Tor SOCKS5 proxy reachable</string>
-    <string name="tor_status_unreachable">Tor SOCKS5 proxy unreachable (blocked)</string>
-    <string name="tor_status_active_killswitch">Tor SOCKS5 + Kill Switch active</string>
+    <string name="relay_blocked_kill_switch">Relay validation failed</string>
 
-    <!-- EXIF, Calls & Erasure -->
+    <!-- EXIF, Calls & Connectivity Notices -->
     <string name="strip_exif_title">Strip EXIF &amp; GPS metadata</string>
     <string name="strip_exif_sub">Scrubs camera, date, and location tags before encrypting images</string>
     <string name="wipe_data_sub">Cryptographic erasure of vault keys (see limitations)</string>
-    <string name="call_blocked_title">Call Blocked for Privacy</string>
-    <string name="call_policy_banner_desc">Voice/video calls are disabled in Strict Privacy Mode or when Tor/Kill Switch is enabled to prevent real-time UDP/IP leaks.</string>
+    <string name="call_blocked_title">Call couldn\'t connect</string>
+    <string name="call_policy_banner_desc">Ensure both devices are on the same Wi-Fi or connected to the same Private Server.</string>
+    <string name="notice_message_queued_offline">Peer not reachable right now — message saved and will send automatically once connected.</string>
+    <string name="notice_peer_key_missing">Exchanging encryption keys with peer — please try again in a moment.</string>
+    <string name="notice_peer_unreachable">Peer is currently unreachable on Wi-Fi or Server.</string>
 
     <!-- Memory Traffic Ledger & Limitations -->
     <string name="traffic_ledger_title">Live Traffic Ledger (RAM-only)</string>
@@ -423,5 +425,39 @@
     <string name="traffic_ledger_ram_only_note">Stored strictly in memory for this session. Cleared on exit — never written to disk or sent anywhere.</string>
     <string name="traffic_ledger_empty">No socket events recorded in this session yet.</string>
     <string name="privacy_limitations_title">Known Remaining Limitations</string>
-    <string name="privacy_limitations_body">• No app can guarantee absolute privacy or security.\n• Flash wear-leveling prevents guaranteed physical overwriting; wiping relies on cryptographic key erasure.\n• Compromised OS, root access, or malicious keyboards can bypass app-level encryption.\n• Tor routing requires an external Tor daemon (e.g. Orbot on port 9050).\n• A relay still observes connection timing, message counts, and approximate packet sizes (mitigated by Tor and no-log config).\n• Direct calls are disabled under Tor/Strict Privacy because real-time media can leak IPs.\n• Legacy ECDH fallback is only avoided once Signal PQXDH prekey bundles are exchanged via v2 QR/pairing.</string>
+    <string name="privacy_limitations_body">• No app can guarantee absolute privacy or security.\n• Flash wear-leveling prevents guaranteed physical overwriting; wiping relies on cryptographic key erasure.\n• Compromised OS, root access, or malicious keyboards can bypass app-level encryption.\n• A relay observes connection timing, message counts, and approximate packet sizes (never message contents or media).\n• Legacy ECDH fallback is only avoided once Signal PQXDH prekey bundles are exchanged via v2 QR/pairing.</string>
+
+    <!-- Foreground Private Server Service -->
+    <string name="notif_channel_server_name">PrivChat Eigener Server</string>
+    <string name="notif_channel_server_desc">Hält den Zero-Knowledge Relay-Server auf diesem Smartphone im Hintergrund aktiv.</string>
+    <string name="notif_server_running_body">%1$s • %2$d Peers verbunden • %3$d Warteschlange</string>
+    <string name="server_stop_btn">Server beenden</string>
+
+    <!-- Message Editing & Forwarding -->
+    <string name="action_edit">Bearbeiten</string>
+    <string name="action_forward">Weiterleiten</string>
+    <string name="editing_message_title">Nachricht bearbeiten</string>
+    <string name="message_edited_badge">bearbeitet</string>
+    <string name="forward_to_title">Weiterleiten an…</string>
+    <string name="message_forwarded_toast">Nachricht weitergeleitet</string>
+
+    <!-- Privacy Profiles -->
+    <string name="privacy_profile_title">Datenschutz-Profil</string>
+    <string name="profile_fast_private_title">Schnell &amp; Privat (Standard)</string>
+    <string name="profile_fast_private_desc">Signal PQXDH + lokales WLAN + direkte Verbindung. Minimale Latenz, keine Tracker.</string>
+    <string name="profile_max_privacy_tor_title">Maximaler Schutz (Tor SOCKS5)</string>
+    <string name="profile_max_privacy_tor_desc">Routet über Tor mit Remote DNS und Tor-Notaus (Kill-Switch). Keine IP-Sichtbarkeit.</string>
+    <string name="profile_local_only_title">Ausschließlich Lokal (Offline / Flugmodus)</string>
+    <string name="profile_local_only_desc">Keine externen Verbindungen. Ausschließlich lokales WLAN oder Offline-Tresor.</string>
+    <string name="profile_own_server_title">Eigener Server / Handy-Relay</string>
+    <string name="profile_own_server_desc">Direktes Hosting auf dem Handy oder eigener WSS-Relay-Server.</string>
+
+    <!-- Server Controls & Approvals -->
+    <string name="server_approvals_title">Ausstehende Geräte-Freigaben</string>
+    <string name="server_approve_btn">Erlauben</string>
+    <string name="server_reject_btn">Blockieren</string>
+    <string name="saved_servers_title">Gespeicherte Server &amp; Relays</string>
+    <string name="saved_servers_empty">Noch keine Server gespeichert. Tippe auf Hinzufügen, um einen eigenen Server einzutragen.</string>
+    <string name="add_server_btn">Server hinzufügen</string>
+    <string name="server_probe_ping">Testen</string>
 </resources>

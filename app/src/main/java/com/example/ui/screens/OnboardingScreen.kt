@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,9 @@ import com.example.ui.theme.WaTheme
 
 @Composable
 fun OnboardingScreen(
+    isSubmitting: Boolean = false,
+    externalError: String? = null,
+    onClearExternalError: () -> Unit = {},
     onCreateIdentity: (
         displayName: String,
         about: String,
@@ -217,10 +221,11 @@ fun OnboardingScreen(
 
             OutlinedTextField(
                 value = displayName,
-                onValueChange = { displayName = it; errorMessage = null },
+                onValueChange = { displayName = it; errorMessage = null; onClearExternalError() },
                 label = { Text(stringResource(R.string.onboarding_name_label)) },
                 placeholder = { Text(stringResource(R.string.onboarding_name_hint)) },
                 singleLine = true,
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = WaGreenAccent,
@@ -237,6 +242,7 @@ fun OnboardingScreen(
                 onValueChange = { aboutText = it },
                 label = { Text(stringResource(R.string.onboarding_about_label)) },
                 singleLine = true,
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = WaGreenAccent,
@@ -262,12 +268,26 @@ fun OnboardingScreen(
             ) {
                 FilterChip(
                     selected = lockType == LockCredentialType.PIN_6,
-                    onClick = { lockType = LockCredentialType.PIN_6; lockSecret = ""; lockConfirm = ""; errorMessage = null },
+                    onClick = {
+                        lockType = LockCredentialType.PIN_6
+                        lockSecret = ""
+                        lockConfirm = ""
+                        errorMessage = null
+                        onClearExternalError()
+                    },
+                    enabled = !isSubmitting,
                     label = { Text(stringResource(R.string.app_lock_pin_label)) }
                 )
                 FilterChip(
                     selected = lockType == LockCredentialType.PASSPHRASE,
-                    onClick = { lockType = LockCredentialType.PASSPHRASE; lockSecret = ""; lockConfirm = ""; errorMessage = null },
+                    onClick = {
+                        lockType = LockCredentialType.PASSPHRASE
+                        lockSecret = ""
+                        lockConfirm = ""
+                        errorMessage = null
+                        onClearExternalError()
+                    },
+                    enabled = !isSubmitting,
                     label = { Text(stringResource(R.string.app_lock_passphrase_label)) }
                 )
             }
@@ -279,6 +299,7 @@ fun OnboardingScreen(
                         input.filter { it in '0'..'9' }.take(AppLockManager.PIN_LENGTH)
                     } else input
                     errorMessage = null
+                    onClearExternalError()
                 },
                 label = {
                     Text(
@@ -291,6 +312,7 @@ fun OnboardingScreen(
                     keyboardType = if (lockType == LockCredentialType.PIN_6) KeyboardType.NumberPassword else KeyboardType.Password
                 ),
                 singleLine = true,
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_lock_input")
             )
@@ -302,6 +324,7 @@ fun OnboardingScreen(
                         input.filter { it in '0'..'9' }.take(AppLockManager.PIN_LENGTH)
                     } else input
                     errorMessage = null
+                    onClearExternalError()
                 },
                 label = { Text(stringResource(R.string.onboarding_lock_confirm_label)) },
                 visualTransformation = PasswordVisualTransformation(),
@@ -309,6 +332,7 @@ fun OnboardingScreen(
                     keyboardType = if (lockType == LockCredentialType.PIN_6) KeyboardType.NumberPassword else KeyboardType.Password
                 ),
                 singleLine = true,
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("onboarding_lock_confirm_input")
             )
@@ -329,10 +353,11 @@ fun OnboardingScreen(
                 }
             }
 
-            if (!errorMessage.isNullOrBlank()) {
+            val displayedError = externalError?.takeIf { it.isNotBlank() } ?: errorMessage
+            if (!displayedError.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = errorMessage.orEmpty(),
+                    text = displayedError,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center
@@ -357,18 +382,27 @@ fun OnboardingScreen(
                             aboutText.trim(),
                             avatarUri,
                             context.getString(R.string.note_to_self_title),
-                            AppOperatingMode.STRICT_PRIVACY,
+                            AppOperatingMode.STANDARD_LAN,
                             lockSecret,
                             lockType,
                             biometricEnabled
                         )
                     }
                 },
+                enabled = !isSubmitting,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent, contentColor = Color.White),
                 modifier = Modifier.fillMaxWidth().height(54.dp).testTag("onboarding_submit_button")
             ) {
-                Icon(imageVector = Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                } else {
+                    Icon(imageVector = Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.onboarding_start_button),

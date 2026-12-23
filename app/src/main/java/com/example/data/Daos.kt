@@ -29,6 +29,9 @@ interface ContactDao {
     @Query("UPDATE contacts SET isOnline = :online, lanHost = :host, lanPort = :port, lastSeenAt = :seenAt WHERE keyId = :keyId")
     suspend fun updatePresence(keyId: String, online: Boolean, host: String?, port: Int, seenAt: Long)
 
+    @Query("UPDATE contacts SET isOnline = 0 WHERE isSelf = 0")
+    suspend fun clearAllOnlineFlags()
+
     @Query("UPDATE contacts SET signalIdentityKeyBase64 = :identityKeyBase64 WHERE keyId = :keyId")
     suspend fun updateSignalIdentity(keyId: String, identityKeyBase64: String?)
 
@@ -104,8 +107,20 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestamp ASC")
     fun observeForConversation(conversationId: String): Flow<List<MessageEntity>>
 
+    @Query("SELECT * FROM (SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestamp DESC LIMIT :limit) ORDER BY timestamp ASC")
+    fun observeLatestForConversation(conversationId: String, limit: Int): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND timestamp < :beforeTimestamp ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun loadMessagesBefore(conversationId: String, beforeTimestamp: Long, limit: Int): List<MessageEntity>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId")
+    suspend fun countForConversation(conversationId: String): Int
+
     @Query("SELECT * FROM messages")
     suspend fun getAllSnapshot(): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE isFromMe = 1 AND isDeleted = 0 AND deliveryStatus = 'PENDING' ORDER BY timestamp ASC")
+    suspend fun getPendingOutgoingMessages(): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND isDeleted = 0 AND type IN ('IMAGE', 'VIDEO') ORDER BY timestamp DESC")
     fun observeMediaForConversation(conversationId: String): Flow<List<MessageEntity>>
@@ -124,6 +139,9 @@ interface MessageDao {
 
     @Query("UPDATE messages SET deliveryStatus = :status WHERE messageId = :id")
     suspend fun updateStatus(id: String, status: String)
+
+    @Query("UPDATE messages SET contentCipher = :contentCipher, contentIv = :contentIv, isEdited = 1, editedAt = :editedAt WHERE messageId = :id")
+    suspend fun updateEditedContent(id: String, contentCipher: String, contentIv: String, editedAt: Long)
 
     @Query("UPDATE messages SET deliveryStatus = 'READ' WHERE conversationId = :conversationId AND isFromMe = 0 AND deliveryStatus != 'READ'")
     suspend fun markConversationIncomingRead(conversationId: String)

@@ -23,15 +23,20 @@ import com.example.data.AppOperatingMode
 import com.example.data.LegacyVaultMigrator
 import com.example.data.MediaVaultManager
 import com.example.data.MessageType
+import com.example.data.StatusType
 import com.example.data.UserProfile
 import com.example.network.MemoryTrafficLedger
+import com.example.network.P2PTransportManager
 import com.example.network.PrivateRelayServer
+import com.example.network.RelayConnectionState
 import com.example.network.RelayUrlValidationResult
 import com.example.network.TorNetworkGuard
 import com.example.network.TrafficDirection
+import com.example.network.TransportEventListener
 import com.example.ui.components.FormatUtils
 import com.example.ui.components.StickerCatalog
 import com.example.util.AppIconStyle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
@@ -364,6 +369,44 @@ class PrivChatSecurityTest {
     }
 
     @Test
+    fun `voice message encryptAndStoreFile preserves bytes in cache and auto-heals zeroed temp file`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vault = MediaVaultManager(context)
+        val fakeM4a = byteArrayOf(
+            0x00, 0x00, 0x00, 0x1C, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'M'.code.toByte(), '4'.code.toByte(), 'A'.code.toByte(), ' '.code.toByte(),
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08
+        )
+        val srcFile = vault.createVoiceRecordingFile()
+        srcFile.writeBytes(fakeM4a)
+
+        val stored = vault.encryptAndStoreFile(srcFile, "audio/mp4", durationMs = 1500L, deleteSource = true)
+        assertNotNull(stored)
+        assertFalse("Original temp recording must be deleted after encryption", srcFile.exists())
+
+        // Regression: previously CryptoEngine.wipeBytes(rawBytes) zeroed decryptedBytesCache via array aliasing!
+        val immediateBytes = vault.decryptToBytes(stored!!.encPath)
+        assertNotNull(immediateBytes)
+        assertArrayEquals(fakeM4a, immediateBytes)
+
+        val tempFile = vault.decryptToTempFile(stored.encPath, "m4a")
+        assertNotNull(tempFile)
+        assertArrayEquals(fakeM4a, tempFile!!.readBytes())
+
+        // Simulate a corrupted all-zero cached .m4a left behind by the old bug and ensure auto-recovery
+        tempFile.writeBytes(ByteArray(fakeM4a.size) { 0 })
+        val healedFile = vault.decryptToTempFile(stored.encPath, "m4a")
+        assertNotNull(healedFile)
+        assertArrayEquals(fakeM4a, healedFile!!.readBytes())
+
+        // Ensure clearing RAM + temp cache still decrypts cleanly from encrypted vault file on disk
+        vault.clearTempCache()
+        val diskDecrypted = vault.decryptToTempFile(stored.encPath, "m4a")
+        assertNotNull(diskDecrypted)
+        assertArrayEquals(fakeM4a, diskDecrypted!!.readBytes())
+    }
+
+    @Test
     fun `legacy vault migrator copies contacts and messages then deletes legacy files`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val legacyFile = context.getDatabasePath("privchat_vault.db")
@@ -423,6 +466,209 @@ class PrivChatSecurityTest {
             assertFalse(legacyJournal.exists())
         } finally {
             targetDb.close()
+        }
+    }
+
+    @Test
+    fun `default user profile enables standard lan without tor kill switch`() {
+        val profile = UserProfile()
+        assertEquals(AppOperatingMode.STANDARD_LAN, profile.operatingMode)
+        assertFalse(profile.lanDiscoveryEnabled)
+        assertFalse(profile.torProxyEnabled)
+        assertFalse(profile.torKillSwitchEnabled)
+    }
+
+    @Test
+    fun `p2p transport over phone private relay exchanges key hello messages voice media and 200 packet call burst`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val server = PrivateRelayServer()
+        val token = "PRIVCHAT-SERVER-TOKEN-2026"
+        assertTrue(server.start(token, preferredPort = 0))
+        val port = server.status.value.port
+
+        val aliceKeys = CryptoEngine.generateIdentityKeyMaterial()
+        val bobKeys = CryptoEngine.generateIdentityKeyMaterial()
+
+        val aliceProfile = UserProfile(
+            keyId = aliceKeys.keyId,
+            displayName = "Alice",
+            publicKeyBase64 = aliceKeys.publicKeyBase64,
+            privateKeyBase64 = aliceKeys.privateKeyBase64,
+            operatingMode = AppOperatingMode.STANDARD_LAN,
+            lanDiscoveryEnabled = false,
+            torProxyEnabled = false,
+            torKillSwitchEnabled = false,
+            clientServerHost = "127.0.0.1",
+            clientServerPort = port,
+            clientServerToken = token
+        )
+        val bobProfile = UserProfile(
+            keyId = bobKeys.keyId,
+            displayName = "Bob",
+            publicKeyBase64 = bobKeys.publicKeyBase64,
+            privateKeyBase64 = bobKeys.privateKeyBase64,
+            operatingMode = AppOperatingMode.STANDARD_LAN,
+            lanDiscoveryEnabled = false,
+            torProxyEnabled = false,
+            torKillSwitchEnabled = false,
+            clientServerHost = "127.0.0.1",
+            clientServerPort = port,
+            clientServerToken = token
+        )
+
+        val bobHellos = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val bobMessages = java.util.concurrent.CopyOnWriteArrayList<Triple<MessageType, String, ByteArray?>>()
+        val bobCallSignals = java.util.concurrent.CopyOnWriteArrayList<Pair<String, ByteArray?>>()
+
+        val noopListener = object : TransportEventListener {
+            override suspend fun onIncomingEncryptedMessage(
+                messageId: String, senderKeyId: String, senderName: String, senderPubKeyBase64: String,
+                senderHost: String?, senderPort: Int, type: MessageType, plaintext: String,
+                mediaBytes: ByteArray?, mediaMimeType: String?, mediaFileName: String?,
+                mediaDurationMs: Long, waveform: List<Float>, timestamp: Long
+            ) = Unit
+            override suspend fun onIncomingAck(messageId: String, status: String) = Unit
+            override suspend fun onIncomingStatus(
+                statusId: String, ownerKeyId: String, ownerName: String, type: StatusType,
+                caption: String, mediaBytes: ByteArray?, backgroundColorHex: Long, timestamp: Long
+            ) = Unit
+            override suspend fun onIncomingCallSignal(
+                signalType: String, senderKeyId: String, senderName: String, senderPubKeyBase64: String,
+                isVideo: Boolean, payloadBytes: ByteArray?
+            ) = Unit
+        }
+
+        val bobListener = object : TransportEventListener {
+            override suspend fun onIncomingEncryptedMessage(
+                messageId: String, senderKeyId: String, senderName: String, senderPubKeyBase64: String,
+                senderHost: String?, senderPort: Int, type: MessageType, plaintext: String,
+                mediaBytes: ByteArray?, mediaMimeType: String?, mediaFileName: String?,
+                mediaDurationMs: Long, waveform: List<Float>, timestamp: Long
+            ) {
+                bobMessages.add(Triple(type, plaintext, mediaBytes))
+            }
+
+            override suspend fun onIncomingAck(messageId: String, status: String) = Unit
+
+            override suspend fun onIncomingStatus(
+                statusId: String, ownerKeyId: String, ownerName: String, type: StatusType,
+                caption: String, mediaBytes: ByteArray?, backgroundColorHex: Long, timestamp: Long
+            ) = Unit
+
+            override suspend fun onIncomingCallSignal(
+                signalType: String, senderKeyId: String, senderName: String, senderPubKeyBase64: String,
+                isVideo: Boolean, payloadBytes: ByteArray?
+            ) {
+                bobCallSignals.add(signalType to payloadBytes)
+            }
+
+            override suspend fun onIncomingKeyHello(
+                senderKeyId: String, senderName: String, senderPubKeyBase64: String,
+                senderHost: String?, senderPort: Int
+            ) {
+                bobHellos.add("$senderKeyId:$senderPubKeyBase64")
+            }
+        }
+
+        val aliceTransport = P2PTransportManager(context, noopListener)
+        val bobTransport = P2PTransportManager(context, bobListener)
+
+        try {
+            aliceTransport.start(aliceProfile, port)
+            bobTransport.start(bobProfile, port)
+
+            // Wait until both clients connect and see each other via SRV_OK / SRV_PEERS
+            var ready = false
+            for (i in 0 until 40) {
+                if (aliceTransport.privateClientState.value == RelayConnectionState.CONNECTED &&
+                    bobTransport.privateClientState.value == RelayConnectionState.CONNECTED &&
+                    aliceTransport.serverPeers.value.any { it.keyId == bobKeys.keyId } &&
+                    bobTransport.serverPeers.value.any { it.keyId == aliceKeys.keyId }
+                ) {
+                    ready = true
+                    break
+                }
+                delay(100)
+            }
+            assertTrue("Both clients must connect and discover each other on PrivateRelayServer", ready)
+
+            // KEY_HELLO exchange
+            assertTrue(aliceTransport.sendKeyHello(bobKeys.keyId, null, 0))
+            // Text + Voice + Image messages
+            val voiceBytes = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8)
+            val imageBytes = byteArrayOf(9, 10, 11, 12, 13, 14)
+            assertTrue(
+                aliceTransport.sendEncryptedMessage(
+                    peerKeyId = bobKeys.keyId,
+                    peerPublicKeyBase64 = bobKeys.publicKeyBase64,
+                    lanHost = null,
+                    lanPort = 0,
+                    messageId = "msg-text-1",
+                    type = MessageType.TEXT,
+                    plaintext = "Hallo über Handy-Server!"
+                )
+            )
+            assertTrue(
+                aliceTransport.sendEncryptedMessage(
+                    peerKeyId = bobKeys.keyId,
+                    peerPublicKeyBase64 = bobKeys.publicKeyBase64,
+                    lanHost = null,
+                    lanPort = 0,
+                    messageId = "msg-voice-1",
+                    type = MessageType.VOICE,
+                    plaintext = "",
+                    mediaBytes = voiceBytes,
+                    mediaMimeType = "audio/mp4",
+                    mediaFileName = "voice.m4a",
+                    mediaDurationMs = 1800L,
+                    waveform = listOf(0.2f, 0.8f, 0.4f)
+                )
+            )
+            assertTrue(
+                aliceTransport.sendEncryptedMessage(
+                    peerKeyId = bobKeys.keyId,
+                    peerPublicKeyBase64 = bobKeys.publicKeyBase64,
+                    lanHost = null,
+                    lanPort = 0,
+                    messageId = "msg-img-1",
+                    type = MessageType.IMAGE,
+                    plaintext = "Foto",
+                    mediaBytes = imageBytes,
+                    mediaMimeType = "image/jpeg",
+                    mediaFileName = "photo.jpg"
+                )
+            )
+
+            // Video call signaling + 200-packet audio/video burst (> old 120-packet cap)
+            assertTrue(aliceTransport.sendCallSignal(bobKeys.keyId, bobKeys.publicKeyBase64, null, 0, "OFFER", true))
+            val sampleAudio = ByteArray(64) { 0x2A }
+            val sampleVideo = ByteArray(128) { 0x55 }
+            repeat(180) {
+                assertTrue(aliceTransport.sendCallSignal(bobKeys.keyId, bobKeys.publicKeyBase64, null, 0, "AUDIO", true, sampleAudio))
+            }
+            repeat(20) {
+                assertTrue(aliceTransport.sendCallSignal(bobKeys.keyId, bobKeys.publicKeyBase64, null, 0, "VIDEO", true, sampleVideo))
+            }
+            assertTrue(aliceTransport.sendCallSignal(bobKeys.keyId, bobKeys.publicKeyBase64, null, 0, "END", true))
+
+            for (i in 0 until 50) {
+                if (bobHellos.size >= 1 && bobMessages.size >= 3 && bobCallSignals.size >= 202) break
+                delay(100)
+            }
+
+            assertEquals(1, bobHellos.size)
+            assertTrue(bobHellos[0].contains(aliceKeys.publicKeyBase64))
+            assertEquals(3, bobMessages.size)
+            assertEquals("Hallo über Handy-Server!", bobMessages.first { it.first == MessageType.TEXT }.second)
+            assertArrayEquals(voiceBytes, bobMessages.first { it.first == MessageType.VOICE }.third)
+            assertArrayEquals(imageBytes, bobMessages.first { it.first == MessageType.IMAGE }.third)
+            assertEquals(202, bobCallSignals.size)
+            assertEquals("OFFER", bobCallSignals.first().first)
+            assertEquals("END", bobCallSignals.last().first)
+        } finally {
+            aliceTransport.stopAll()
+            bobTransport.stopAll()
+            server.stop()
         }
     }
 

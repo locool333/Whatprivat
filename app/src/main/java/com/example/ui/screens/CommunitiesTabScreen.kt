@@ -71,6 +71,7 @@ import com.example.network.PrivateRelayServer
 import com.example.network.RelayConnectionState
 import com.example.ui.PrivChatViewModel
 import com.example.ui.components.EncryptedAvatar
+import com.example.ui.components.QrCodeCanvas
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.WaGreenAccent
 import com.example.ui.theme.WaTheme
@@ -86,6 +87,7 @@ fun CommunitiesTabScreen(
     val colors = WaTheme.colors
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val discoveredPeers by viewModel.discoveredPeers.collectAsStateWithLifecycle()
+    val serverPeers by viewModel.serverPeers.collectAsStateWithLifecycle()
     val localAddr by viewModel.localAddress.collectAsStateWithLifecycle()
     val isLanActive by viewModel.isLanActive.collectAsStateWithLifecycle()
     val serverStatus by viewModel.privateServerStatus.collectAsStateWithLifecycle()
@@ -236,13 +238,16 @@ fun CommunitiesTabScreen(
                     }
 
                     if (serverStatus.isRunning) {
+                        val inviteCode = remember(serverStatus.host, serverStatus.port, serverStatus.accessToken) {
+                            viewModel.privateServer.buildInviteCode()
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "${serverStatus.host.ifBlank { "127.0.0.1" }}:${serverStatus.port}",
                             fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             color = WaGreenAccent,
-                            fontWeight = FontWeight.Medium
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,25 +286,60 @@ fun CommunitiesTabScreen(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
+                        if (inviteCode.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White)
+                                    .padding(vertical = 12.dp)
+                            ) {
+                                QrCodeCanvas(content = inviteCode, size = 152.dp)
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.private_server_scan_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Button(
-                            onClick = {
-                                val invite = viewModel.privateServer.buildInviteCode()
-                                if (invite.isNotBlank()) {
-                                    val send = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, invite)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (inviteCode.isNotBlank()) {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("PrivChat Server Invite", inviteCode))
+                                        Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
                                     }
-                                    context.startActivity(Intent.createChooser(send, null))
-                                }
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent, contentColor = Color.White),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.private_server_share_invite))
+                                },
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.private_server_copy_invite), maxLines = 1, fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    if (inviteCode.isNotBlank()) {
+                                        val send = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, inviteCode)
+                                        }
+                                        context.startActivity(Intent.createChooser(send, null))
+                                    }
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent, contentColor = Color.White),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Share, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.private_server_share_invite), maxLines = 1, fontSize = 12.sp)
+                            }
                         }
                     } else {
                         Spacer(modifier = Modifier.height(8.dp))
@@ -312,7 +352,7 @@ fun CommunitiesTabScreen(
                         val statusLabel = when (clientSrvState) {
                             RelayConnectionState.CONNECTED -> stringResource(R.string.server_status_connected)
                             RelayConnectionState.CONNECTING -> stringResource(R.string.server_status_connecting)
-                            RelayConnectionState.BLOCKED_BY_KILL_SWITCH -> stringResource(R.string.relay_blocked_kill_switch)
+                            RelayConnectionState.BLOCKED_BY_KILL_SWITCH,
                             RelayConnectionState.ERROR -> stringResource(R.string.server_status_error)
                             RelayConnectionState.DISCONNECTED -> null
                         }
@@ -335,6 +375,48 @@ fun CommunitiesTabScreen(
                             if (profile.clientServerHost.isNotBlank()) {
                                 TextButton(onClick = { viewModel.disconnectClientPrivateServer() }) {
                                     Text(stringResource(R.string.join_server_disconnect), color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+
+                    if (serverPeers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.private_server_connected_clients, serverPeers.size),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        serverPeers.forEach { peer ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 6.dp)
+                            ) {
+                                EncryptedAvatar(
+                                    encPath = null,
+                                    mediaVault = viewModel.mediaVault,
+                                    name = peer.displayName,
+                                    size = 38.dp,
+                                    showOnlineDot = true
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(peer.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                                    Text(peer.keyId, fontFamily = JetBrainsMonoFontFamily, fontSize = 10.sp, color = colors.textSecondary)
+                                }
+                                Button(
+                                    onClick = { viewModel.pairDiscoveredPeer(peer) { convId -> onOpenConversation(convId) } },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent, contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text(stringResource(R.string.nearby_connect), fontSize = 11.sp)
                                 }
                             }
                         }
@@ -546,8 +628,22 @@ fun CommunitiesTabScreen(
                     }) {
                         Text(stringResource(R.string.join_server_paste), color = WaGreenAccent)
                     }
-                    OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("IP / Host") }, singleLine = true)
-                    OutlinedTextField(value = port, onValueChange = { port = it }, label = { Text("Port") }, singleLine = true)
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { input ->
+                            val parsed = PrivateRelayServer.parseInviteCode(input)
+                            if (parsed != null) {
+                                host = parsed.host
+                                port = parsed.port.toString()
+                                token = parsed.token
+                            } else {
+                                host = input
+                            }
+                        },
+                        label = { Text("IP / Host or privchat-srv://") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(value = port, onValueChange = { port = it.filter { ch -> ch in '0'..'9' }.take(5) }, label = { Text("Port") }, singleLine = true)
                     OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text(stringResource(R.string.private_server_token_label)) }, singleLine = true)
                 }
             },

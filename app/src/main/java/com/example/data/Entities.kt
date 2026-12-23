@@ -24,7 +24,13 @@ enum class CallType {
     VOICE, VIDEO
 }
 
-@Entity(tableName = "contacts")
+@Entity(
+    tableName = "contacts",
+    indices = [
+        Index(value = ["isOnline"]),
+        Index(value = ["isSelf"])
+    ]
+)
 data class ContactEntity(
     @PrimaryKey val keyId: String,
     val displayName: String,
@@ -44,7 +50,12 @@ data class ContactEntity(
     val addedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "conversations")
+@Entity(
+    tableName = "conversations",
+    indices = [
+        Index(value = ["isArchived", "isPinned", "lastMessageAt"])
+    ]
+)
 data class ConversationEntity(
     @PrimaryKey val conversationId: String,
     val title: String,
@@ -73,7 +84,11 @@ data class ConversationEntity(
 
 @Entity(
     tableName = "messages",
-    indices = [Index(value = ["conversationId", "timestamp"])]
+    indices = [
+        Index(value = ["conversationId", "timestamp"]),
+        Index(value = ["isStarred", "timestamp"]),
+        Index(value = ["isFromMe", "deliveryStatus"])
+    ]
 )
 data class MessageEntity(
     @PrimaryKey val messageId: String,
@@ -97,6 +112,8 @@ data class MessageEntity(
     val deliveryStatus: String = MessageDeliveryStatus.SENT.name,
     val isStarred: Boolean = false,
     val isDeleted: Boolean = false,
+    val isEdited: Boolean = false,
+    val editedAt: Long? = null,
     val timestamp: Long = System.currentTimeMillis(),
     val expiresAt: Long? = null
 )

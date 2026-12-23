@@ -45,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,8 +97,9 @@ fun MyQrIdentityScreen(
     val colors = WaTheme.colors
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val localAddr by viewModel.localAddress.collectAsStateWithLifecycle()
-    val pairingCode = remember(profile, localAddr) {
-        viewModel.repository?.buildPairingCode(profile, localAddr).orEmpty()
+    var pairingCode by remember { mutableStateOf("") }
+    LaunchedEffect(profile, localAddr, viewModel.repository) {
+        pairingCode = viewModel.buildPairingCodeAsync(profile, localAddr)
     }
 
     Column(
@@ -155,7 +158,13 @@ fun MyQrIdentityScreen(
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(modifier = Modifier.height(18.dp))
-                QrCodeCanvas(content = pairingCode, size = 216.dp)
+                if (pairingCode.isNotBlank()) {
+                    QrCodeCanvas(content = pairingCode, size = 216.dp)
+                } else {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(216.dp)) {
+                        CircularProgressIndicator(color = WaGreenAccent)
+                    }
+                }
                 if (localAddr.isNotBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
@@ -197,6 +206,7 @@ fun MyQrIdentityScreen(
                     }
                     context.startActivity(Intent.createChooser(sendIntent, null))
                 },
+                enabled = pairingCode.isNotBlank(),
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(containerColor = WaGreenAccent, contentColor = Color.White),
                 modifier = Modifier.weight(1f)
@@ -575,8 +585,14 @@ fun ContactInfoScreen(
     }
 
     if (showSafetyDialog) {
-        val safetyNum = remember(c.publicKeyBase64, c.keyId) {
-            viewModel.safetyNumberFor(c.publicKeyBase64, c.keyId)
+        var safetyNum by remember(c.publicKeyBase64, c.keyId) {
+            mutableStateOf(viewModel.safetyNumberFor(c.publicKeyBase64, c.keyId))
+        }
+        LaunchedEffect(c.publicKeyBase64, c.keyId) {
+            val resolved = viewModel.loadSafetyNumber(c.publicKeyBase64, c.keyId)
+            if (resolved.isNotBlank()) {
+                safetyNum = resolved
+            }
         }
         AlertDialog(
             onDismissRequest = { showSafetyDialog = false },
